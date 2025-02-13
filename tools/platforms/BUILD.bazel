@@ -60,3 +60,14 @@ toolchain(
     toolchain_type = "@bazel_tools//tools/test:default_test_toolchain_type",
     visibility = ["//visibility:private"],
 )
+
+platform(
+    name = "exec",
+    constraint_values = [
+        "@platforms//os:osx",
+        "@platforms//cpu:aarch64",
+    ],
+    exec_properties = {
+        "pkix_public_key": "MCowBQYDK2VuAyEAM6QayAzb9lMiEsUBmrMV3ICThaM5NLGv0QnyC3H9hWw=",
+    },
+)
