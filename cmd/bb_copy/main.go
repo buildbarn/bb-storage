@@ -56,13 +56,18 @@ func main() {
 			return util.StatusWrap(err, "Failed to create sink")
 		}
 
+		sinkChunkWriter, err := cas.NewChunkWriterFromConfiguration(sink.ChunkStorage, configuration.ChunkWriter)
+		if err != nil {
+			return util.StatusWrap(err, "Failed to create sink chunk writer")
+		}
+
 		instanceName, err := digest.NewInstanceName(configuration.InstanceName)
 		if err != nil {
 			return util.StatusWrap(err, "Invalid instance name")
 		}
 
 		replicator := cas.NewReplicator(
-			cas.NewReaderPutter(sink.ChunkStorage, sink.ChunkMappingStorage),
+			cas.NewReaderPutter(sinkChunkWriter, sink.ChunkMappingStorage),
 			source.ChunkBytesReader,
 			source.ChunkMappingStorage,
 			source.ChunkMappingFetcher,

@@ -35,6 +35,7 @@ type ApplicationConfiguration struct {
 	MaximumMessageSizeBytes int64                                             `protobuf:"varint,9,opt,name=maximum_message_size_bytes,json=maximumMessageSizeBytes,proto3" json:"maximum_message_size_bytes,omitempty"`
 	TraversalConcurrency    int32                                             `protobuf:"varint,10,opt,name=traversal_concurrency,json=traversalConcurrency,proto3" json:"traversal_concurrency,omitempty"`
 	DigestFunction          v2.DigestFunction_Value                           `protobuf:"varint,11,opt,name=digest_function,json=digestFunction,proto3,enum=build.bazel.remote.execution.v2.DigestFunction_Value" json:"digest_function,omitempty"`
+	ChunkWriter             *blobstore.ChunkWriterConfiguration               `protobuf:"bytes,12,opt,name=chunk_writer,json=chunkWriter,proto3" json:"chunk_writer,omitempty"`
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
@@ -139,11 +140,18 @@ func (x *ApplicationConfiguration) GetDigestFunction() v2.DigestFunction_Value {
 	return v2.DigestFunction_Value(0)
 }
 
+func (x *ApplicationConfiguration) GetChunkWriter() *blobstore.ChunkWriterConfiguration {
+	if x != nil {
+		return x.ChunkWriter
+	}
+	return nil
+}
+
 var File_github_com_buildbarn_bb_storage_pkg_proto_configuration_bb_copy_bb_copy_proto protoreflect.FileDescriptor
 
 const file_github_com_buildbarn_bb_storage_pkg_proto_configuration_bb_copy_bb_copy_proto_rawDesc = "" +
 	"\n" +
-	"Mgithub.com/buildbarn/bb-storage/pkg/proto/configuration/bb_copy/bb_copy.proto\x12\x1fbuildbarn.configuration.bb_copy\x1a6build/bazel/remote/execution/v2/remote_execution.proto\x1aQgithub.com/buildbarn/bb-storage/pkg/proto/configuration/blobstore/blobstore.proto\"\xe5\x05\n" +
+	"Mgithub.com/buildbarn/bb-storage/pkg/proto/configuration/bb_copy/bb_copy.proto\x12\x1fbuildbarn.configuration.bb_copy\x1a6build/bazel/remote/execution/v2/remote_execution.proto\x1aQgithub.com/buildbarn/bb-storage/pkg/proto/configuration/blobstore/blobstore.proto\"\xc5\x06\n" +
 	"\x18ApplicationConfiguration\x12a\n" +
 	"\x06source\x18\x01 \x01(\v2I.buildbarn.configuration.blobstore.ContentAddressableStorageConfigurationR\x06source\x12]\n" +
 	"\x04sink\x18\x02 \x01(\v2I.buildbarn.configuration.blobstore.ContentAddressableStorageConfigurationR\x04sink\x12#\n" +
@@ -155,7 +163,8 @@ const file_github_com_buildbarn_bb_storage_pkg_proto_configuration_bb_copy_bb_co
 	"\x1amaximum_message_size_bytes\x18\t \x01(\x03R\x17maximumMessageSizeBytes\x123\n" +
 	"\x15traversal_concurrency\x18\n" +
 	" \x01(\x05R\x14traversalConcurrency\x12^\n" +
-	"\x0fdigest_function\x18\v \x01(\x0e25.build.bazel.remote.execution.v2.DigestFunction.ValueR\x0edigestFunctionJ\x04\b\x03\x10\x04b\x06proto3"
+	"\x0fdigest_function\x18\v \x01(\x0e25.build.bazel.remote.execution.v2.DigestFunction.ValueR\x0edigestFunction\x12^\n" +
+	"\fchunk_writer\x18\f \x01(\v2;.buildbarn.configuration.blobstore.ChunkWriterConfigurationR\vchunkWriterJ\x04\b\x03\x10\x04b\x06proto3"
 
 var (
 	file_github_com_buildbarn_bb_storage_pkg_proto_configuration_bb_copy_bb_copy_proto_rawDescOnce sync.Once
@@ -173,8 +182,9 @@ var file_github_com_buildbarn_bb_storage_pkg_proto_configuration_bb_copy_bb_copy
 var file_github_com_buildbarn_bb_storage_pkg_proto_configuration_bb_copy_bb_copy_proto_goTypes = []any{
 	(*ApplicationConfiguration)(nil),                         // 0: buildbarn.configuration.bb_copy.ApplicationConfiguration
 	(*blobstore.ContentAddressableStorageConfiguration)(nil), // 1: buildbarn.configuration.blobstore.ContentAddressableStorageConfiguration
-	(*v2.Digest)(nil),            // 2: build.bazel.remote.execution.v2.Digest
-	(v2.DigestFunction_Value)(0), // 3: build.bazel.remote.execution.v2.DigestFunction.Value
+	(*v2.Digest)(nil),                          // 2: build.bazel.remote.execution.v2.Digest
+	(v2.DigestFunction_Value)(0),               // 3: build.bazel.remote.execution.v2.DigestFunction.Value
+	(*blobstore.ChunkWriterConfiguration)(nil), // 4: buildbarn.configuration.blobstore.ChunkWriterConfiguration
 }
 var file_github_com_buildbarn_bb_storage_pkg_proto_configuration_bb_copy_bb_copy_proto_depIdxs = []int32{
 	1, // 0: buildbarn.configuration.bb_copy.ApplicationConfiguration.source:type_name -> buildbarn.configuration.blobstore.ContentAddressableStorageConfiguration
@@ -184,11 +194,12 @@ var file_github_com_buildbarn_bb_storage_pkg_proto_configuration_bb_copy_bb_copy
 	2, // 4: buildbarn.configuration.bb_copy.ApplicationConfiguration.directories:type_name -> build.bazel.remote.execution.v2.Digest
 	2, // 5: buildbarn.configuration.bb_copy.ApplicationConfiguration.trees:type_name -> build.bazel.remote.execution.v2.Digest
 	3, // 6: buildbarn.configuration.bb_copy.ApplicationConfiguration.digest_function:type_name -> build.bazel.remote.execution.v2.DigestFunction.Value
-	7, // [7:7] is the sub-list for method output_type
-	7, // [7:7] is the sub-list for method input_type
-	7, // [7:7] is the sub-list for extension type_name
-	7, // [7:7] is the sub-list for extension extendee
-	0, // [0:7] is the sub-list for field type_name
+	4, // 7: buildbarn.configuration.bb_copy.ApplicationConfiguration.chunk_writer:type_name -> buildbarn.configuration.blobstore.ChunkWriterConfiguration
+	8, // [8:8] is the sub-list for method output_type
+	8, // [8:8] is the sub-list for method input_type
+	8, // [8:8] is the sub-list for extension type_name
+	8, // [8:8] is the sub-list for extension extendee
+	0, // [0:8] is the sub-list for field type_name
 }
 
 func init() {

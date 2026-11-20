@@ -63,7 +63,7 @@ func (bac *cmsBlobAccessCreator) NewCustomBlobAccess(terminationGroup program.Gr
 				bac.chunkStorage.BlobAccess,
 				bac.cdcParametersFetcher,
 				bac.chunkBytesReader,
-				cas.NewReaderPutter(bac.chunkStorage.BlobAccess, base.BlobAccess),
+				cas.NewReaderPutter(cas.NewSerialChunkWriter(bac.chunkStorage.BlobAccess), base.BlobAccess),
 			),
 			DigestKeyFormat: base.DigestKeyFormat.Combine(bac.chunkStorage.DigestKeyFormat),
 		}, "chunk_mapping_validating", nil

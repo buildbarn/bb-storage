@@ -110,6 +110,10 @@ message ApplicationConfiguration {
   // ByteStream server, and enables ZSTD compression for ByteStream
   // operations where the server supports it.
   buildbarn.configuration.zstd.PoolConfiguration zstd_pool = 21;
+
+  // Optional: How chunks are stored in the Content Addressable Storage
+  // when clients upload blobs.
+  buildbarn.configuration.blobstore.ChunkWriterConfiguration chunk_writer = 22;
 }
 
 // Storage configuration for a content addressable storage.
