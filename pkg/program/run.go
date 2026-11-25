@@ -62,6 +62,7 @@ type siblingsGroup struct {
 	root                *groupsRoot
 	siblingsActive      atomic.Uint32
 	siblingsContext     context.Context
+	siblingsCancel      context.CancelFunc
 	dependenciesContext context.Context
 	dependenciesCancel  context.CancelFunc
 }
@@ -70,10 +71,12 @@ type siblingsGroup struct {
 // one routine. The caller MUST call runRoutine() on it after creation
 // to actually start execution of this routine.
 func newSiblingsGroup(siblingsContext context.Context, root *groupsRoot) *siblingsGroup {
+	siblingsContext, siblingsCancel := context.WithCancel(siblingsContext)
 	dependenciesContext, dependenciesCancel := context.WithCancel(context.Background())
 	sg := &siblingsGroup{
 		root:                root,
 		siblingsContext:     siblingsContext,
+		siblingsCancel:      siblingsCancel,
 		dependenciesContext: dependenciesContext,
 		dependenciesCancel:  dependenciesCancel,
 	}
@@ -93,7 +96,9 @@ func (sg *siblingsGroup) runRoutine(routine Routine) {
 
 	if sg.siblingsActive.Add(^uint32(0)) == 0 {
 		// This is the last sibling that terminated. We can now
-		// safely terminate our dependencies.
+		// safely terminate our dependencies. Also cancel the
+		// siblingsContext if not already done.
+		sg.siblingsCancel()
 		sg.dependenciesCancel()
 		sg.root.siblingsGroupsCount.Done()
 	}

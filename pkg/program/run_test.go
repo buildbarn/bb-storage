@@ -188,8 +188,7 @@ func TestProgramGroup(t *testing.T) {
 			f := newTestFixture(t, "sib", "dep")
 
 			f.releaseSib()
-			// TODO: f.ctxSib should be cancelled when the siblings finished.
-			// <-f.ctxSib.Done()
+			<-f.ctxSib.Done()
 			<-f.ctxDep.Done()
 
 			require.NoError(t, f.terminate())
@@ -205,8 +204,7 @@ func TestProgramGroup(t *testing.T) {
 			require.NoError(t, f.ctxDep.Err())
 
 			f.releaseSibSib()
-			// TODO: f.ctxSib should be cancelled when the siblings finished.
-			// <-f.ctxSib.Done()
+			<-f.ctxSib.Done()
 			<-f.ctxDep.Done()
 
 			require.NoError(t, f.terminate())
@@ -219,8 +217,7 @@ func TestProgramGroup(t *testing.T) {
 			require.NoError(t, f.ctxSib.Err())
 
 			f.releaseSib()
-			// TODO: f.ctxSib should be cancelled when the siblings finished.
-			// <-f.ctxSib.Done()
+			<-f.ctxSib.Done()
 			<-f.ctxDep.Done()
 
 			require.NoError(t, f.terminate())
