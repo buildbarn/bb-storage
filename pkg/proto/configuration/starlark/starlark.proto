@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+package buildbarn.configuration.starlark;
+
+import "google/protobuf/struct.proto";
+
+option go_package = "github.com/buildbarn/bb-storage/pkg/proto/configuration/starlark";
+
+message Starlark {
+  // The functions definition.
+  // Only single top-level function definition is allowed.
+  string function = 1;
+
+  // A list of test vectors that will be evaluated on startup. If one of
+  // the test vectors fails, then the runtime fail to start.
+  repeated TestVector test_vectors = 3;
+}
+
+message TestVector {
+  // Arguments to pass to the function being tested.
+  repeated google.protobuf.Value args = 1;
+  // The expected output of calling the function with the given args.
+  google.protobuf.Value expected_output = 2;
+}
