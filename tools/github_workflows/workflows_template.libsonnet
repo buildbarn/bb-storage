@@ -63,6 +63,11 @@
       },
       'runs-on': '${{ matrix.host.os }}',
       name: 'build_and_test ${{ matrix.host.os }}',
+      [if doUpload then 'permissions']: {
+        contents: 'read',
+        'id-token': 'write',
+        packages: 'write',
+      },
       steps: [
         {
           name: 'Check out source code',
@@ -139,7 +144,12 @@
           ] + [
             {
               name: 'Push container %s' % container,
-              run: 'bazel run --stamp //cmd/%s_container_push' % container,
+              // Keyless signing needs an OIDC identity token.
+              run: |||
+                export SIGSTORE_ID_TOKEN="$(curl -sSfL -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sigstore" | jq -r .value)"
+                bazel run --stamp --config=sign //cmd/%s_container_push
+              ||| % container,
+              shell: 'bash',
               'if': 'matrix.host.upload',
             }
             for container in containers
@@ -152,6 +162,11 @@
       'runs-on': 'ubuntu-latest',
       name: 'publish',
       needs: ['build_and_test'],
+      permissions: {
+        attestations: 'write',
+        contents: 'write',
+        'id-token': 'write',
+      },
       steps: [
         {
           name: 'Checkout the repository',
@@ -166,8 +181,23 @@
           },
         },
         {
+          name: 'Install syft',
+          uses: 'anchore/sbom-action/download-syft@v0',
+          with: { 'syft-version': 'v1.57.2' },
+        },
+        {
+          name: 'Generate SBOMs',
+          run: 'for f in assets/*; do syft scan "file:${f}" -o "cyclonedx-json=${f}.cdx.json"; done',
+          shell: 'bash',
+        },
+        {
           name: 'Calculate shasum',
           run: 'shasum -a 256 assets/* > sha256',
+        },
+        {
+          name: 'Attest build provenance',
+          uses: 'actions/attest-build-provenance@v4',
+          with: { 'subject-path': 'assets/*' },
         },
         {
           name: 'Set release Git user',

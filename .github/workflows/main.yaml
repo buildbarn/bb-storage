@@ -2,6 +2,11 @@
    "jobs": {
       "build_and_test": {
          "name": "build_and_test ${{ matrix.host.os }}",
+         "permissions": {
+            "contents": "read",
+            "id-token": "write",
+            "packages": "write"
+         },
          "runs-on": "${{ matrix.host.os }}",
          "steps": [
             {
@@ -583,22 +588,26 @@
             {
                "if": "matrix.host.upload",
                "name": "Push container bb_copy:bb_copy",
-               "run": "bazel run --stamp //cmd/bb_copy:bb_copy_container_push"
+               "run": "export SIGSTORE_ID_TOKEN=\"$(curl -sSfL -H \"Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}\" \"${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sigstore\" | jq -r .value)\"\nbazel run --stamp --config=sign //cmd/bb_copy:bb_copy_container_push\n",
+               "shell": "bash"
             },
             {
                "if": "matrix.host.upload",
                "name": "Push container bb_storage:bb_storage",
-               "run": "bazel run --stamp //cmd/bb_storage:bb_storage_container_push"
+               "run": "export SIGSTORE_ID_TOKEN=\"$(curl -sSfL -H \"Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}\" \"${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sigstore\" | jq -r .value)\"\nbazel run --stamp --config=sign //cmd/bb_storage:bb_storage_container_push\n",
+               "shell": "bash"
             },
             {
                "if": "matrix.host.upload",
                "name": "Push container partition_ephemeral_disks:partition_ephemeral_disks",
-               "run": "bazel run --stamp //cmd/partition_ephemeral_disks:partition_ephemeral_disks_container_push"
+               "run": "export SIGSTORE_ID_TOKEN=\"$(curl -sSfL -H \"Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}\" \"${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sigstore\" | jq -r .value)\"\nbazel run --stamp --config=sign //cmd/partition_ephemeral_disks:partition_ephemeral_disks_container_push\n",
+               "shell": "bash"
             },
             {
                "if": "matrix.host.upload",
                "name": "Push container sync_jwks_to_configmap:sync_jwks_to_configmap",
-               "run": "bazel run --stamp //cmd/sync_jwks_to_configmap:sync_jwks_to_configmap_container_push"
+               "run": "export SIGSTORE_ID_TOKEN=\"$(curl -sSfL -H \"Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}\" \"${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sigstore\" | jq -r .value)\"\nbazel run --stamp --config=sign //cmd/sync_jwks_to_configmap:sync_jwks_to_configmap_container_push\n",
+               "shell": "bash"
             }
          ],
          "strategy": {
@@ -654,6 +663,11 @@
          "needs": [
             "build_and_test"
          ],
+         "permissions": {
+            "attestations": "write",
+            "contents": "write",
+            "id-token": "write"
+         },
          "runs-on": "ubuntu-latest",
          "steps": [
             {
@@ -669,8 +683,27 @@
                }
             },
             {
+               "name": "Install syft",
+               "uses": "anchore/sbom-action/download-syft@v0",
+               "with": {
+                  "syft-version": "v1.57.2"
+               }
+            },
+            {
+               "name": "Generate SBOMs",
+               "run": "for f in assets/*; do syft scan \"file:${f}\" -o \"cyclonedx-json=${f}.cdx.json\"; done",
+               "shell": "bash"
+            },
+            {
                "name": "Calculate shasum",
                "run": "shasum -a 256 assets/* > sha256"
+            },
+            {
+               "name": "Attest build provenance",
+               "uses": "actions/attest-build-provenance@v4",
+               "with": {
+                  "subject-path": "assets/*"
+               }
             },
             {
                "name": "Set release Git user",
