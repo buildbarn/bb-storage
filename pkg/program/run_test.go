@@ -275,8 +275,7 @@ func TestProgramGroup(t *testing.T) {
 			// example is if a reference from dep-dep is propagated back
 			// two levels to sib.
 			synctest.Wait()
-			// TODO: Don't cancel dep-dep just because dep has returned. Sib might still be alive.
-			// require.NoError(t, f.ctxDepDep.Err())
+			require.NoError(t, f.ctxDepDep.Err())
 
 			f.releaseSib()
 			<-f.ctxDep.Done()

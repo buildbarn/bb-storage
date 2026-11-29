@@ -119,7 +119,13 @@ func (dg dependenciesGroup) Go(routine Routine) {
 	// Create a new siblings group, so that this newly spawned
 	// routine can also have its own set of siblings.
 	childSG := newSiblingsGroup(sg.dependenciesContext, sg.root)
-	go childSG.runRoutine(routine)
+	// Keep this siblings group alive at least until childSG should be
+	// terminated.
+	go childSG.runRoutine(func(ctx context.Context, siblingGroup, dependenciesGroup Group) error {
+		<-childSG.siblingsContext.Done()
+		return nil
+	})
+	childSG.Go(routine)
 }
 
 func run(ctx context.Context, errorLogger util.ErrorLogger, routine Routine) {
