@@ -66,6 +66,7 @@ use_repo(
     "com_github_stretchr_testify",
     "com_github_zeebo_blake3",
     "com_google_cloud_go_longrunning",
+    "com_google_cloud_go_spanner",
     "com_google_cloud_go_storage",
     "io_k8s_apimachinery",
     "io_k8s_client_go",

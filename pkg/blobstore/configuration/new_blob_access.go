@@ -3,9 +3,12 @@ package configuration
 import (
 	"archive/zip"
 	"context"
+	"math"
 	"os"
 	"sync"
 	"time"
+
+	"cloud.google.com/go/spanner"
 
 	remoteexecution "github.com/bazelbuild/remote-apis/build/bazel/remote/execution/v2"
 	"github.com/buildbarn/bb-storage/pkg/blobstore"
@@ -16,11 +19,13 @@ import (
 	"github.com/buildbarn/bb-storage/pkg/blobstore/readfallback"
 	"github.com/buildbarn/bb-storage/pkg/blobstore/replication"
 	"github.com/buildbarn/bb-storage/pkg/blobstore/sharding"
+	bb_spanner "github.com/buildbarn/bb-storage/pkg/blobstore/spanner"
 	"github.com/buildbarn/bb-storage/pkg/blockdevice"
 	"github.com/buildbarn/bb-storage/pkg/capabilities"
 	"github.com/buildbarn/bb-storage/pkg/cas"
 	"github.com/buildbarn/bb-storage/pkg/cas/reader"
 	"github.com/buildbarn/bb-storage/pkg/clock"
+	"github.com/buildbarn/bb-storage/pkg/cloud/gcp"
 	"github.com/buildbarn/bb-storage/pkg/digest"
 	"github.com/buildbarn/bb-storage/pkg/eviction"
 	"github.com/buildbarn/bb-storage/pkg/filesystem"
@@ -575,8 +580,134 @@ func (nc *simpleNestedBlobAccessCreator[T]) newNestedBlobAccessBare(configuratio
 			BlobAccess:      blobstore.NewDeadlineEnforcingBlobAccess(base.BlobAccess, timeout.AsDuration()),
 			DigestKeyFormat: base.DigestKeyFormat,
 		}, "deadline_enforcing", nil
+	case *pb.BlobAccessConfiguration_Spanner:
+		config := backend.Spanner
+		validated, err := validateSpannerBlobAccessConfiguration(config, storageTypeName, creator.GetDefaultCapabilitiesProvider())
+		if err != nil {
+			return BlobAccessInfo[T]{}, "", err
+		}
+
+		clientOptions, err := gcp.NewClientOptionsFromConfiguration(config.GcpClientOptions, "SpannerBlobAccess")
+		if err != nil {
+			return BlobAccessInfo[T]{}, "", util.StatusWrap(err, "Failed to create GCP client options")
+		}
+		spannerClient, err := spanner.NewClientWithConfig(
+			context.Background(),
+			config.DatabaseName,
+			spanner.ClientConfig{
+				DisableNativeMetrics: config.DisableNativeMetrics,
+			},
+			clientOptions...,
+		)
+		if err != nil {
+			return BlobAccessInfo[T]{}, "", util.StatusWrap(err, "Failed to create Spanner client")
+		}
+		tableClient, err := bb_spanner.NewSpannerTableClient(spannerClient, config.TableName)
+		if err != nil {
+			spannerClient.Close()
+			return BlobAccessInfo[T]{}, "", err
+		}
+
+		digestKeyFormat := creator.GetBaseDigestKeyFormat()
+		return BlobAccessInfo[T]{
+			BlobAccess: bb_spanner.NewSpannerBlobAccess(
+				tableClient,
+				creator.GetBinaryCoder(),
+				digestKeyFormat,
+				validated.capabilitiesProvider,
+				clock.SystemClock,
+				util.DefaultErrorLogger,
+				nc.terminationGroup,
+				validated.expirationTime,
+				validated.minimumRefreshInterval,
+				validated.maximumConcurrentRefreshes,
+				validated.maximumFindMissingBatchSize,
+			),
+			DigestKeyFormat: digestKeyFormat,
+		}, "spanner", nil
 	}
 	return creator.NewCustomBlobAccess(nc.terminationGroup, configuration, nc)
+}
+
+type validatedSpannerConfiguration struct {
+	expirationTime              time.Duration
+	minimumRefreshInterval      time.Duration
+	maximumConcurrentRefreshes  int64
+	maximumFindMissingBatchSize int
+	capabilitiesProvider        capabilities.Provider
+}
+
+func validateSpannerBlobAccessConfiguration(
+	config *pb.SpannerBlobAccessConfiguration,
+	storageTypeName string,
+	baseCapabilitiesProvider capabilities.Provider,
+) (validatedSpannerConfiguration, error) {
+	if config == nil {
+		return validatedSpannerConfiguration{}, status.Error(codes.InvalidArgument, "Spanner configuration not specified")
+	}
+	if config.DatabaseName == "" {
+		return validatedSpannerConfiguration{}, status.Error(codes.InvalidArgument, "Spanner database name not specified")
+	}
+	if !bb_spanner.IsValidTableName(config.TableName) {
+		return validatedSpannerConfiguration{}, status.Errorf(codes.InvalidArgument, "Invalid Spanner table name %#v", config.TableName)
+	}
+	if err := config.ExpirationTime.CheckValid(); err != nil {
+		return validatedSpannerConfiguration{}, util.StatusWrapWithCode(err, codes.InvalidArgument, "Invalid Spanner expiration time")
+	}
+	expirationTime := config.ExpirationTime.AsDuration()
+	if expirationTime <= 0 {
+		return validatedSpannerConfiguration{}, status.Errorf(codes.InvalidArgument, "Spanner expiration time must be positive, got %s", expirationTime)
+	}
+	if err := config.MinimumRefreshInterval.CheckValid(); err != nil {
+		return validatedSpannerConfiguration{}, util.StatusWrapWithCode(err, codes.InvalidArgument, "Invalid Spanner minimum refresh interval")
+	}
+	minimumRefreshInterval := config.MinimumRefreshInterval.AsDuration()
+	if minimumRefreshInterval <= 0 {
+		return validatedSpannerConfiguration{}, status.Errorf(codes.InvalidArgument, "Spanner minimum refresh interval must be positive, got %s", minimumRefreshInterval)
+	}
+	if minimumRefreshInterval > expirationTime {
+		return validatedSpannerConfiguration{}, status.Errorf(codes.InvalidArgument, "Spanner minimum refresh interval (%s) cannot exceed expiration time (%s)", minimumRefreshInterval, expirationTime)
+	}
+	if config.MaximumConcurrentRefreshes <= 0 {
+		return validatedSpannerConfiguration{}, status.Errorf(codes.InvalidArgument, "Spanner maximum concurrent refreshes must be positive, got %d", config.MaximumConcurrentRefreshes)
+	}
+	if config.MaximumFindMissingBatchSize <= 0 || config.MaximumFindMissingBatchSize > math.MaxInt {
+		return validatedSpannerConfiguration{}, status.Errorf(codes.InvalidArgument, "Spanner maximum FindMissing batch size must be positive and fit in an int, got %d", config.MaximumFindMissingBatchSize)
+	}
+
+	capabilitiesProvider := baseCapabilitiesProvider
+	if chunkingParameters := config.GetChunkingParameters(); chunkingParameters != nil {
+		if storageTypeName != "cs" {
+			return validatedSpannerConfiguration{}, status.Errorf(codes.InvalidArgument, "Chunking parameters are only supported for Chunk Storage, not %#v", storageTypeName)
+		}
+		if chunkingParameters.MinChunkSizeBytes < 64 {
+			return validatedSpannerConfiguration{}, status.Errorf(codes.InvalidArgument, "Chunking parameters must have a minimum chunk size of at least 64 bytes, got %d", chunkingParameters.MinChunkSizeBytes)
+		}
+		if chunkingParameters.MinChunkSizeBytes > (bb_spanner.MaximumBlobSizeBytes+1)/2 {
+			return validatedSpannerConfiguration{}, status.Errorf(codes.InvalidArgument, "Min chunk size of %d bytes exceeds maximum of %d bytes for Cloud Spanner (2 * min_chunk_size_bytes - 1 must not exceed %d bytes)", chunkingParameters.MinChunkSizeBytes, (bb_spanner.MaximumBlobSizeBytes+1)/2, bb_spanner.MaximumBlobSizeBytes)
+		}
+		if chunkingParameters.HorizonSizeBytes > capabilities.LargestAcceptableHorizonSizeBytes {
+			return validatedSpannerConfiguration{}, status.Errorf(codes.InvalidArgument, "Horizon size of %d bytes larger than maximum of %d bytes", chunkingParameters.HorizonSizeBytes, capabilities.LargestAcceptableHorizonSizeBytes)
+		}
+		capabilitiesProvider = capabilities.NewMergingProvider([]capabilities.Provider{
+			capabilitiesProvider,
+			capabilities.NewStaticProvider(&remoteexecution.ServerCapabilities{
+				CacheCapabilities: &remoteexecution.CacheCapabilities{
+					SplitBlobSupport:  true,
+					SpliceBlobSupport: true,
+					RepMaxCdcParams:   chunkingParameters,
+				},
+			}),
+		})
+	}
+
+	return validatedSpannerConfiguration{
+		expirationTime:              expirationTime,
+		minimumRefreshInterval:      minimumRefreshInterval,
+		maximumConcurrentRefreshes:  config.MaximumConcurrentRefreshes,
+		maximumFindMissingBatchSize: int(config.MaximumFindMissingBatchSize),
+		capabilitiesProvider:        capabilitiesProvider,
+	}, nil
 }
 
 // NewNestedBlobAccess may be called by
