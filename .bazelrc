@@ -6,3 +6,8 @@ common --host_platform=//tools/platforms:host
 
 # Required to make protobuf compile on Windows
 common:windows --host_cxxopt=/std:c++17 --define=protobuf_allow_msvc=true
+
+# Sign pushed container images and attest their SBOMs using keyless
+# cosign signing. Requires $SIGSTORE_ID_TOKEN to be set.
+common:sign --@rules_img//img/settings:sign=enabled
+common:sign --@rules_img//img/settings:sign_setting=@com_github_buildbarn_bb_storage//tools:cosign_keyless

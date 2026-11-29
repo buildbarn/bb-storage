@@ -1,6 +1,7 @@
 # gazelle:ignore
 
 load("@aspect_bazel_lib//lib:expand_template.bzl", "expand_template")
+load("@rules_img//img:signing.bzl", "signing_config")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 
 # When built with --stamp, creates a non-deterministic output file for pushing images to a remote registry.
@@ -12,6 +13,28 @@ expand_template(
     substitutions = {"_TAG_": "0.0.0"},
     template = ["_TAG_"],
     visibility = ["//visibility:public"],
+)
+
+# Keyless cosign signing of pushed container images. The OIDC identity
+# token is read from $SIGSTORE_ID_TOKEN at deploy time, which GitHub
+# Actions mints for the workflow. Enabled with --config=sign.
+signing_config(
+    name = "cosign_keyless",
+    args = [
+        "--fulcio-url=https://fulcio.sigstore.dev",
+        "--rekor-url=https://rekor.sigstore.dev",
+        "--tlog-upload=true",
+        "--timestamp-server-url=https://timestamp.sigstore.dev/api/v1/timestamp",
+    ],
+    tool = "@rules_img_signer_cosign",
+    targets = [
+        # The image index and each platform image ("--recursive").
+        "roots",
+        "child_manifests",
+        # An in-toto attestation of each SBOM about its image.
+        "sbom_attestations",
+    ],
+    tags = ["manual"],
 )
 
 sh_binary(
