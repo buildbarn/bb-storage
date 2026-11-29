@@ -1,6 +1,7 @@
 package util
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/buildbarn/bb-storage/pkg/clock"
 	pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/tls"
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -144,22 +146,30 @@ func registerTLSCertificate(tlsKeyPair *pb.X509KeyPair, certificateUsage string)
 }
 
 // NewTLSConfigFromClientConfiguration creates a TLS configuration
-// object based on parameters specified in a Protobuf message for use
-// with a TLS client. This Protobuf message is embedded in Buildbarn
-// configuration files.
-func NewTLSConfigFromClientConfiguration(configuration *pb.ClientConfiguration) (*tls.Config, error) {
+// object and a CertPoolProvider for root certificate authorities based
+// on parameters specified in a Protobuf message for use with a TLS
+// client. This Protobuf message is embedded in Buildbarn configuration
+// files.
+//
+// When file-based server certificate authorities are configured,
+// runBackground is invoked to periodically reload the CA bundle from
+// disk. The returned *tls.Config has RootCAs initialized to the current
+// pool and leaves standard library certificate verification enabled.
+// Callers that need live rotation on subsequent connections should
+// obtain updated pools from the returned CertPoolProvider.
+func NewTLSConfigFromClientConfiguration(configuration *pb.ClientConfiguration, clock clock.Clock, runBackground func(func(context.Context) error)) (*tls.Config, CertPoolProvider, error) {
 	tlsPrometheusMetrics.Do(func() {
 		prometheus.MustRegister(tlsCertificateNotAfterTimeSeconds)
 		prometheus.MustRegister(tlsCertificateNotBeforeTimeSeconds)
 	})
 
 	if configuration == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	tlsConfig, err := getBaseTLSConfig(configuration.CipherSuites)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	tlsConfig.ServerName = configuration.ServerName
 
@@ -167,24 +177,25 @@ func NewTLSConfigFromClientConfiguration(configuration *pb.ClientConfiguration) 
 	if configuration.ClientKeyPair != nil {
 		getLatestCert, err := registerTLSCertificate(configuration.ClientKeyPair, tlsCertificateUsageClient)
 		if err != nil {
-			return nil, StatusWrapWithCode(err, codes.InvalidArgument, "Failed to configure client TLS")
+			return nil, nil, StatusWrapWithCode(err, codes.InvalidArgument, "Failed to configure client TLS")
 		}
 		tlsConfig.GetClientCertificate = func(chi *tls.CertificateRequestInfo) (*tls.Certificate, error) {
 			return getLatestCert(), nil
 		}
 	}
 
-	if serverCAs := configuration.ServerCertificateAuthorities; serverCAs != "" {
-		// Don't use the default root CA list. Use the ones
-		// provided in the configuration instead.
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM([]byte(serverCAs)) {
-			return nil, status.Error(codes.InvalidArgument, "Invalid server certificate authorities")
+	var rootCAs CertPoolProvider
+	if configuration.ServerCertificateAuthorities != nil {
+		rootCAs, err = NewCertPoolProviderFromConfiguration(configuration.ServerCertificateAuthorities, tlsCertificateUsageServer, clock, runBackground)
+		if err != nil {
+			return nil, nil, StatusWrapWithCode(err, codes.InvalidArgument, "Failed to configure server certificate authorities")
 		}
-		tlsConfig.RootCAs = pool
+	} else {
+		rootCAs = NewStaticCertPoolProvider(nil)
 	}
+	tlsConfig.RootCAs = rootCAs.GetCertPool()
 
-	return tlsConfig, nil
+	return tlsConfig, rootCAs, nil
 }
 
 // NewTLSConfigFromServerConfiguration creates a TLS configuration

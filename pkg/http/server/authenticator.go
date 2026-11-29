@@ -99,7 +99,7 @@ func NewAuthenticatorFromConfiguration(policy *configuration.AuthenticationPolic
 		if err != nil {
 			return nil, util.StatusWrap(err, "Failed to compile OIDC metadata extraction JMESPath expression")
 		}
-		roundTripper, err := http_client.NewRoundTripperFromConfiguration(policyKind.Oidc.HttpClient)
+		roundTripper, err := http_client.NewRoundTripperFromConfiguration(policyKind.Oidc.HttpClient, group)
 		if err != nil {
 			return nil, util.StatusWrap(err, "Failed to create OIDC HTTP client")
 		}

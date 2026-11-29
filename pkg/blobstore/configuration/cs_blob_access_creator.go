@@ -116,12 +116,12 @@ func (bac *csBlobAccessCreator) NewCustomBlobAccess(terminationGroup program.Gro
 			// chunkStorage = blobstore.NewErrorBlobAccess[*chunk.Chunk](status.Error(codes.Unimplemented, "No Content Addressable Storage configured"))
 		}
 
-		awsConfig, err := aws.NewConfigFromConfiguration(backend.ReferenceExpanding.AwsSession, "S3ReferenceExpandingBlobAccess")
+		awsConfig, err := aws.NewConfigFromConfiguration(backend.ReferenceExpanding.AwsSession, "S3ReferenceExpandingBlobAccess", terminationGroup)
 		if err != nil {
 			return BlobAccessInfo[*chunk.Chunk]{}, "", util.StatusWrap(err, "Failed to create AWS config")
 		}
 
-		roundTripper, err := http_client.NewRoundTripperFromConfiguration(backend.ReferenceExpanding.HttpClient)
+		roundTripper, err := http_client.NewRoundTripperFromConfiguration(backend.ReferenceExpanding.HttpClient, terminationGroup)
 		if err != nil {
 			return BlobAccessInfo[*chunk.Chunk]{}, "", util.StatusWrap(err, "Failed to create HTTP client")
 		}

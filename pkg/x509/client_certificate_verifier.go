@@ -17,7 +17,7 @@ import (
 // that contains attributes specified in the client certificate (e.g.,
 // DNS names or email addresses).
 type ClientCertificateVerifier struct {
-	clientCAs         *x509.CertPool
+	clientCAs         util.CertPoolProvider
 	clock             clock.Clock
 	validator         *jmespath.Expression
 	metadataExtractor *jmespath.Expression
@@ -25,9 +25,9 @@ type ClientCertificateVerifier struct {
 
 // NewClientCertificateVerifier creates a ClientCertificateVerifier that
 // verifies X.509 client certificates using the provided certificate
-// authorities. Authentication metadata is constructed using the
-// provided JMESPath expression.
-func NewClientCertificateVerifier(clientCAs *x509.CertPool, clock clock.Clock, validator, metadataExtractor *jmespath.Expression) *ClientCertificateVerifier {
+// authority pool provider. Authentication metadata is constructed using
+// the provided JMESPath expression.
+func NewClientCertificateVerifier(clientCAs util.CertPoolProvider, clock clock.Clock, validator, metadataExtractor *jmespath.Expression) *ClientCertificateVerifier {
 	return &ClientCertificateVerifier{
 		clientCAs:         clientCAs,
 		clock:             clock,
@@ -47,7 +47,7 @@ func (v *ClientCertificateVerifier) VerifyClientCertificate(certs []*x509.Certif
 	// Perform certificate verification.
 	// TODO: Should this be memoized?
 	opts := x509.VerifyOptions{
-		Roots:         v.clientCAs,
+		Roots:         v.clientCAs.GetCertPool(),
 		CurrentTime:   v.clock.Now(),
 		Intermediates: x509.NewCertPool(),
 		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},

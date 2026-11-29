@@ -7,10 +7,8 @@ import "google/protobuf/duration.proto";
 option go_package = "github.com/buildbarn/bb-storage/pkg/proto/configuration/tls";
 
 message ClientConfiguration {
-  // PEM data for the certificate authorities that should be used to
-  // validate the remote TLS server. The default system certificate
-  // authorities are used when left unset.
-  string server_certificate_authorities = 1;
+  // Was 'string server_certificate_authorities', replaced by field 7.
+  reserved 1;
 
   // Was `client_certificate`, now use `client_key_pair.inline.certificate`
   // or `client_key_pair.files.certificate_path`.
@@ -42,6 +40,11 @@ message ClientConfiguration {
   // x509 Key-Pair to use for client TLS. No client
   // certificate/private key is used when left unset.
   X509KeyPair client_key_pair = 6;
+
+  // Certificate authorities that should be used to validate the remote
+  // TLS server. The default system certificate authorities are used when
+  // left unset.
+  X509CertificateAuthorities server_certificate_authorities = 7;
 }
 
 message ServerConfiguration {
@@ -91,5 +94,18 @@ message X509KeyPair {
 
     // Load key pair from referenced files, with a refresh interval.
     Files files = 2;
+  }
+}
+
+message X509CertificateAuthorities {
+  oneof certificate_authorities {
+    // PEM data for the certificate authorities. May contain one or more
+    // concatenated PEM-encoded certificates.
+    string inline = 1;
+
+    // Path to a PEM file containing certificate authorities. The file may
+    // contain one or more concatenated PEM-encoded certificates, and is
+    // reloaded periodically from disk.
+    string file = 2;
   }
 }

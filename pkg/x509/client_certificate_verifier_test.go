@@ -1,15 +1,27 @@
 package x509_test
 
 import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/pem"
+	"math/big"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/buildbarn/bb-storage/internal/mock"
 	"github.com/buildbarn/bb-storage/pkg/auth"
 	"github.com/buildbarn/bb-storage/pkg/jmespath"
+	"github.com/buildbarn/bb-storage/pkg/program"
 	auth_pb "github.com/buildbarn/bb-storage/pkg/proto/auth"
+	jmespath_pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/jmespath"
+	tls_pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/tls"
+	x509_pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/x509"
 	"github.com/buildbarn/bb-storage/pkg/testutil"
 	"github.com/buildbarn/bb-storage/pkg/util"
 	bb_x509 "github.com/buildbarn/bb-storage/pkg/x509"
@@ -125,8 +137,8 @@ func TestClientCertificateVerifier(t *testing.T) {
 	aValidator := jmespath.MustCompile(`contains(dnsNames, 'a.example.com')`)
 	bValidator := jmespath.MustCompile(`contains(dnsNames, 'b.example.com')`)
 	metadataExtractor := jmespath.MustCompile(`{"public": @}`)
-	aVerifier := bb_x509.NewClientCertificateVerifier(clientCAs, clock, aValidator, metadataExtractor)
-	bVerifier := bb_x509.NewClientCertificateVerifier(clientCAs, clock, bValidator, metadataExtractor)
+	aVerifier := bb_x509.NewClientCertificateVerifier(util.NewStaticCertPoolProvider(clientCAs), clock, aValidator, metadataExtractor)
+	bVerifier := bb_x509.NewClientCertificateVerifier(util.NewStaticCertPoolProvider(clientCAs), clock, bValidator, metadataExtractor)
 
 	t.Run("NoCertificateProvided", func(t *testing.T) {
 		// Connection with no certificate provided by the client.
@@ -196,5 +208,162 @@ func TestClientCertificateVerifier(t *testing.T) {
 		)
 		require.NoError(t, err)
 		require.Equal(t, expectedMetadata, actualMetadata)
+	})
+}
+
+func generateTestClientCAAndCert(t *testing.T, commonName, dnsName string) ([]byte, *x509.Certificate) {
+	t.Helper()
+
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	now := time.Now()
+	caTemplate := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: commonName + " CA"},
+		NotBefore:             now.Add(-time.Hour),
+		NotAfter:              now.Add(24 * time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &caKey.PublicKey, caKey)
+	require.NoError(t, err)
+	caCert, err := x509.ParseCertificate(caDER)
+	require.NoError(t, err)
+	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})
+
+	clientKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	clientTemplate := &x509.Certificate{
+		SerialNumber: big.NewInt(2),
+		Subject:      pkix.Name{CommonName: commonName},
+		NotBefore:    now.Add(-time.Hour),
+		NotAfter:     now.Add(24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+		DNSNames:     []string{dnsName},
+	}
+	clientDER, err := x509.CreateCertificate(rand.Reader, clientTemplate, caCert, &clientKey.PublicKey, caKey)
+	require.NoError(t, err)
+	clientCert, err := x509.ParseCertificate(clientDER)
+	require.NoError(t, err)
+
+	return caPEM, clientCert
+}
+
+func TestClientCertificateVerifierFromConfiguration(t *testing.T) {
+	ca1PEM, cert1 := generateTestClientCAAndCert(t, "client1", "a.example.com")
+	ca2PEM, cert2 := generateTestClientCAAndCert(t, "client2", "a.example.com")
+
+	validExpr := &jmespath_pb.Expression{Expression: "`true`"}
+	emptyMetadataExpr := &jmespath_pb.Expression{Expression: "`{}`"}
+
+	t.Run("NilConfiguration", func(t *testing.T) {
+		_, err := bb_x509.NewClientCertificateVerifierFromConfiguration(nil, nil)
+		testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "No client certificate verifier configuration provided"), err)
+	})
+
+	t.Run("MissingCertificateAuthorities", func(t *testing.T) {
+		_, err := bb_x509.NewClientCertificateVerifierFromConfiguration(
+			&x509_pb.ClientCertificateVerifierConfiguration{
+				ValidationJmespathExpression:         validExpr,
+				MetadataExtractionJmespathExpression: emptyMetadataExpr,
+			},
+			nil,
+		)
+		testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Failed to configure client certificate authorities: No certificate authorities configuration provided"), err)
+	})
+
+	t.Run("InlineCertificateAuthorities", func(t *testing.T) {
+		err := program.RunLocal(context.Background(), func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
+			verifier, err := bb_x509.NewClientCertificateVerifierFromConfiguration(
+				&x509_pb.ClientCertificateVerifierConfiguration{
+					ClientCertificateAuthorities: &tls_pb.X509CertificateAuthorities{
+						CertificateAuthorities: &tls_pb.X509CertificateAuthorities_Inline{
+							Inline: string(ca1PEM),
+						},
+					},
+					ValidationJmespathExpression:         validExpr,
+					MetadataExtractionJmespathExpression: emptyMetadataExpr,
+				},
+				dependenciesGroup,
+			)
+			require.NoError(t, err)
+
+			_, err = verifier.VerifyClientCertificate([]*x509.Certificate{cert1})
+			require.NoError(t, err)
+			_, err = verifier.VerifyClientCertificate([]*x509.Certificate{cert2})
+			require.Equal(t, codes.Unauthenticated, status.Code(err))
+			return nil
+		})
+		require.NoError(t, err)
+	})
+
+	t.Run("FileCertificateAuthoritiesLiveRotation", func(t *testing.T) {
+		caFile := filepath.Join(t.TempDir(), "ca.pem")
+		require.NoError(t, os.WriteFile(caFile, ca1PEM, 0o600))
+
+		ctrl := gomock.NewController(t)
+		mockClock := mock.NewMockClock(ctrl)
+		mockTicker := mock.NewMockTicker(ctrl)
+		tickChan := make(chan time.Time)
+		mockClock.EXPECT().NewTicker(util.CertPoolRefreshInterval).Return(mockTicker, tickChan)
+		mockTicker.EXPECT().Stop()
+
+		validator := jmespath.MustCompile(`contains(dnsNames, 'a.example.com')`)
+		metadataExtractor := jmespath.MustCompile("`{}`")
+
+		err := program.RunLocal(context.Background(), func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
+			provider, err := util.NewCertPoolProviderFromConfiguration(
+				&tls_pb.X509CertificateAuthorities{
+					CertificateAuthorities: &tls_pb.X509CertificateAuthorities_File{
+						File: caFile,
+					},
+				},
+				"client",
+				mockClock,
+				func(r func(context.Context) error) {
+					dependenciesGroup.Go(func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
+						return r(ctx)
+					})
+				},
+			)
+			require.NoError(t, err)
+			verifier := bb_x509.NewClientCertificateVerifier(provider, mockClock, validator, metadataExtractor)
+
+			now := time.Now()
+			// Initial CA1 validates cert1 and rejects cert2.
+			mockClock.EXPECT().Now().Return(now)
+			_, err = verifier.VerifyClientCertificate([]*x509.Certificate{cert1})
+			require.NoError(t, err)
+
+			mockClock.EXPECT().Now().Return(now)
+			_, err = verifier.VerifyClientCertificate([]*x509.Certificate{cert2})
+			require.Equal(t, codes.Unauthenticated, status.Code(err))
+
+			// Transient corrupt file retains CA1.
+			require.NoError(t, os.WriteFile(caFile, []byte("corrupt"), 0o600))
+			tickChan <- now
+			tickChan <- now.Add(util.CertPoolRefreshInterval)
+			mockClock.EXPECT().Now().Return(now)
+			_, err = verifier.VerifyClientCertificate([]*x509.Certificate{cert1})
+			require.NoError(t, err)
+
+			// Rotate file to CA2: cert2 starts succeeding and cert1 is rejected.
+			require.NoError(t, os.WriteFile(caFile, ca2PEM, 0o600))
+			tickChan <- now.Add(2 * util.CertPoolRefreshInterval)
+			tickChan <- now.Add(3 * util.CertPoolRefreshInterval)
+
+			mockClock.EXPECT().Now().Return(now)
+			_, err = verifier.VerifyClientCertificate([]*x509.Certificate{cert2})
+			require.NoError(t, err)
+
+			mockClock.EXPECT().Now().Return(now)
+			_, err = verifier.VerifyClientCertificate([]*x509.Certificate{cert1})
+			require.Equal(t, codes.Unauthenticated, status.Code(err))
+			return nil
+		})
+		require.NoError(t, err)
 	})
 }
