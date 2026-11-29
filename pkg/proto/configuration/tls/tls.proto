@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package buildbarn.configuration.tls;
 
+import "github.com/buildbarn/bb-storage/pkg/proto/configuration/jmespath/jmespath.proto";
 import "google/protobuf/duration.proto";
 
 option go_package = "github.com/buildbarn/bb-storage/pkg/proto/configuration/tls";
@@ -54,6 +55,11 @@ message ClientConfiguration {
   //
   // Cannot be set at the same time as `server_certificate_authorities`.
   CertificateAuthoritiesFiles server_certificate_authorities_files = 7;
+
+  // Additional validation to perform on the remote TLS server's leaf
+  // certificate after verifying its certificate chain against the
+  // trusted certificate authorities.
+  ServerCertificateValidation server_certificate_validation = 8;
 }
 
 message ServerConfiguration {
@@ -113,4 +119,51 @@ message CertificateAuthoritiesFiles {
 
   // Interval at which to refresh the PEM files. Must be positive.
   google.protobuf.Duration refresh_interval = 2;
+}
+
+message ServerCertificateValidation {
+  // When true, skips standard DNS and IP hostname verification against
+  // the remote endpoint address or `server_name`. The server
+  // certificate chain is still verified against the configured (or
+  // system) certificate authorities.
+  //
+  // This is useful when connecting to servers presenting SPIFFE
+  // X.509-SVIDs, which carry identity in URI Subject Alternative Names
+  // rather than DNS or IP SANs.
+  //
+  // For safety, `validation_jmespath_expression` must be set when this
+  // option is enabled so that hostname verification cannot be disabled
+  // without replacing it with claim verification.
+  bool skip_hostname_verification = 1;
+
+  // Boolean JMESPath expression evaluated against the remote TLS
+  // server's leaf certificate. The TLS handshake fails unless the
+  // expression evaluates to `true`.
+  //
+  // When `skip_hostname_verification` is false and this field is set,
+  // both standard hostname verification and this JMESPath expression
+  // must succeed.
+  //
+  // The context data has the following structure (matching
+  // `buildbarn.configuration.x509.ClientCertificateVerifierConfiguration`):
+  //
+  // {
+  //   // Contains every DNS Subject Alt Name provided.
+  //   "dnsNames": ["example.com", "*.sub.example.com"],
+  //
+  //   // Contains every Email Subject Alt Name provided.
+  //   "emailAddresses": ["me@example.com"],
+  //
+  //   // Contains every URI Subject Alt Name provided.
+  //   "uris": ["spiffe://example.svc.id.goog/ns/buildbarn/sa/bb-storage"]
+  // }
+  //
+  // For example, to verify a SPIFFE X.509-SVID identity:
+  //
+  //     contains(uris,
+  //     'spiffe://example.svc.id.goog/ns/buildbarn/sa/bb-storage')
+  //
+  // More details about JMESPath can be found at https://jmespath.org/.
+  buildbarn.configuration.jmespath.Expression validation_jmespath_expression =
+      2;
 }

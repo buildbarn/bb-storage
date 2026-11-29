@@ -12,8 +12,10 @@ go_library(
     importpath = "github.com/buildbarn/bb-storage/pkg/http/client",
     visibility = ["//visibility:public"],
     deps = [
+        "//pkg/program",
         "//pkg/proto/configuration/http/client",
         "//pkg/util",
+        "//pkg/x509",
         "@com_github_prometheus_client_golang//prometheus",
         "@com_github_prometheus_client_golang//prometheus/promhttp",
         "@org_golang_google_grpc//codes",
@@ -29,8 +31,12 @@ go_test(
     deps = [
         ":client",
         "//pkg/proto/configuration/http/client",
+        "//pkg/proto/configuration/jmespath",
         "//pkg/proto/configuration/tls",
+        "//pkg/testutil",
         "@com_github_stretchr_testify//require",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
         "@org_golang_google_protobuf//types/known/durationpb",
     ],
 )

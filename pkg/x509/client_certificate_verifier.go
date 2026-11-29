@@ -77,7 +77,7 @@ func (v *ClientCertificateVerifier) VerifyClientCertificate(certs []*x509.Certif
 		return nil, util.StatusWrapWithCode(err, codes.Unauthenticated, "Cannot validate X.509 client certificate")
 	}
 
-	searchContext := getClientCertificateJMESPathSearchContext(certs[0])
+	searchContext := getCertificateJMESPathSearchContext(certs[0])
 
 	// Validate the client cert matches our expectations.
 	validationResult, err := v.validator.Search(searchContext)
@@ -97,7 +97,7 @@ func (v *ClientCertificateVerifier) VerifyClientCertificate(certs []*x509.Certif
 	return auth.NewAuthenticationMetadataFromRaw(metadataRaw)
 }
 
-func getClientCertificateJMESPathSearchContext(cert *x509.Certificate) map[string]any {
+func getCertificateJMESPathSearchContext(cert *x509.Certificate) map[string]any {
 	// We have to go through this copying and json dance in order to
 	// ensure that we don't replace [] with null, and that we have the proper
 	// types needed for JMESPath to search over without typing failures.

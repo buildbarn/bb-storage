@@ -3,6 +3,7 @@ package grpc
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"math"
 	"net/http"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	configuration "github.com/buildbarn/bb-storage/pkg/proto/configuration/grpc"
 	http_configuration "github.com/buildbarn/bb-storage/pkg/proto/configuration/http/client"
 	"github.com/buildbarn/bb-storage/pkg/util"
+	bb_x509 "github.com/buildbarn/bb-storage/pkg/x509"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -49,7 +51,11 @@ func NewBaseClientFactory(
 	}
 }
 
-func newClientDialOptionsFromTLSConfig(tlsConfig *tls.Config, rotatingRootCAs *util.RotatingCertPool) ([]grpc.DialOption, error) {
+func newClientDialOptionsFromTLSConfig(
+	tlsConfig *tls.Config,
+	rotatingRootCAs *util.RotatingCertPool,
+	serverCertVerifier *bb_x509.ServerCertificateVerifier,
+) ([]grpc.DialOption, error) {
 	if tlsConfig == nil {
 		return []grpc.DialOption{grpc.WithInsecure()}, nil
 	}
@@ -73,6 +79,17 @@ func newClientDialOptionsFromTLSConfig(tlsConfig *tls.Config, rotatingRootCAs *u
 			GetIdentityCertificatesForClient: tlsConfig.GetClientCertificate,
 		},
 		RootOptions: rootOptions,
+	}
+	if serverCertVerifier != nil {
+		if serverCertVerifier.SkipHostnameVerification() {
+			opts.VerificationType = advancedtls.CertVerification
+		}
+		opts.AdditionalPeerVerification = func(params *advancedtls.HandshakeVerificationInfo) (*advancedtls.PostHandshakeVerificationResults, error) {
+			if err := serverCertVerifier.VerifyServerCertificate(params.Leaf); err != nil {
+				return nil, err
+			}
+			return &advancedtls.PostHandshakeVerificationResults{}, nil
+		}
 	}
 	// advancedtls checks MinTLSVersion > MaxTLSVersion before applying
 	// defaults:
@@ -112,11 +129,23 @@ func (cf baseClientFactory) NewClientFromConfiguration(config *configuration.Cli
 	}
 
 	// Optional: TLS.
-	tlsConfig, rotatingRootCAs, rootCARefreshInterval, err := util.NewTLSConfigAndRotatingRootCAsFromClientConfiguration(config.Tls)
+	var serverCertVerifier *bb_x509.ServerCertificateVerifier
+	if config.Tls != nil {
+		var err error
+		serverCertVerifier, err = bb_x509.NewServerCertificateVerifierFromConfiguration(config.Tls.ServerCertificateValidation, group)
+		if err != nil {
+			return nil, util.StatusWrap(err, "Failed to create server certificate verifier")
+		}
+	}
+	var peerVerifier func(*x509.Certificate) error
+	if serverCertVerifier != nil {
+		peerVerifier = serverCertVerifier.VerifyServerCertificate
+	}
+	tlsConfig, rotatingRootCAs, rootCARefreshInterval, err := util.NewTLSConfigAndRotatingRootCAsFromClientConfigurationWithPeerVerifier(config.Tls, peerVerifier)
 	if err != nil {
 		return nil, util.StatusWrap(err, "Failed to create TLS configuration")
 	}
-	tlsDialOpts, err := newClientDialOptionsFromTLSConfig(tlsConfig, rotatingRootCAs)
+	tlsDialOpts, err := newClientDialOptionsFromTLSConfig(tlsConfig, rotatingRootCAs, serverCertVerifier)
 	if err != nil {
 		return nil, util.StatusWrap(err, "Failed to convert TLS configuration")
 	}

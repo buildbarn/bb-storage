@@ -47,6 +47,7 @@ go_test(
     deps = [
         ":util",
         "//internal/mock",
+        "//pkg/proto/configuration/jmespath",
         "//pkg/proto/configuration/tls",
         "//pkg/testutil",
         "@com_github_prometheus_client_golang//prometheus",

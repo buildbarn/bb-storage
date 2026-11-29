@@ -3,6 +3,8 @@ package util_test
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"github.com/buildbarn/bb-storage/internal/mock"
+	jmespath_pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/jmespath"
 	configuration "github.com/buildbarn/bb-storage/pkg/proto/configuration/tls"
 	"github.com/buildbarn/bb-storage/pkg/testutil"
 	"github.com/buildbarn/bb-storage/pkg/util"
@@ -416,6 +419,130 @@ func TestTLSConfigFromClientConfiguration(t *testing.T) {
 
 		require.NoError(t, dial(server2Addr, tlsConfig))
 		require.Error(t, dial(server1Addr, tlsConfig))
+	})
+
+	t.Run("ServerCertificateValidationNotSilentlyIgnored", func(t *testing.T) {
+		_, err := util.NewTLSConfigFromClientConfiguration(
+			&configuration.ClientConfiguration{
+				ServerCertificateValidation: &configuration.ServerCertificateValidation{
+					SkipHostnameVerification: true,
+				},
+			},
+		)
+		testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Cannot skip hostname verification without specifying a validation JMESPath expression"), err)
+
+		_, err = util.NewTLSConfigFromClientConfiguration(
+			&configuration.ClientConfiguration{
+				ServerCertificateValidation: &configuration.ServerCertificateValidation{
+					ValidationJmespathExpression: &jmespath_pb.Expression{
+						Expression: "`true`",
+					},
+				},
+			},
+		)
+		testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Server certificate validation JMESPath expression requires a peer verifier"), err)
+	})
+
+	t.Run("PeerVerifierAndSkipHostnameVerification", func(t *testing.T) {
+		pkiTrusted := generateTestPKI(t, "trusted", "server.example.com", nil)
+		pkiUntrusted := generateTestPKI(t, "untrusted", "server.example.com", nil)
+
+		startTLSServer := func(cert tls.Certificate) string {
+			ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+				Certificates: []tls.Certificate{cert},
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = ln.Close() })
+			go func() {
+				for {
+					conn, err := ln.Accept()
+					if err != nil {
+						return
+					}
+					go func(c net.Conn) {
+						defer c.Close()
+						_ = c.(*tls.Conn).Handshake()
+					}(conn)
+				}
+			}()
+			return ln.Addr().String()
+		}
+
+		trustedAddr := startTLSServer(pkiTrusted.leafTLSCert)
+		untrustedAddr := startTLSServer(pkiUntrusted.leafTLSCert)
+
+		dial := func(addr string, cfg *tls.Config) error {
+			conn, err := tls.Dial("tcp", addr, cfg)
+			if err != nil {
+				return err
+			}
+			return conn.Close()
+		}
+
+		// With skip_hostname_verification=true, wrong ServerName succeeds when CA and peer verifier match,
+		// but untrusted CA and failing peer verifier still fail.
+		allowVerifier := func(leaf *x509.Certificate) error {
+			if leaf.Subject.CommonName != "trusted" {
+				return errors.New("unexpected common name")
+			}
+			return nil
+		}
+		rejectVerifier := func(leaf *x509.Certificate) error {
+			return errors.New("rejected by peer verifier")
+		}
+
+		skipHostCfg, _, _, err := util.NewTLSConfigAndRotatingRootCAsFromClientConfigurationWithPeerVerifier(
+			&configuration.ClientConfiguration{
+				ServerName:                   "other.example.com",
+				ServerCertificateAuthorities: string(pkiTrusted.caPEM),
+				ServerCertificateValidation: &configuration.ServerCertificateValidation{
+					SkipHostnameVerification: true,
+					ValidationJmespathExpression: &jmespath_pb.Expression{
+						Expression: "`true`",
+					},
+				},
+			},
+			allowVerifier,
+		)
+		require.NoError(t, err)
+		require.NoError(t, dial(trustedAddr, skipHostCfg))
+		require.Error(t, dial(untrustedAddr, skipHostCfg))
+
+		rejectCfg, _, _, err := util.NewTLSConfigAndRotatingRootCAsFromClientConfigurationWithPeerVerifier(
+			&configuration.ClientConfiguration{
+				ServerName:                   "other.example.com",
+				ServerCertificateAuthorities: string(pkiTrusted.caPEM),
+				ServerCertificateValidation: &configuration.ServerCertificateValidation{
+					SkipHostnameVerification: true,
+					ValidationJmespathExpression: &jmespath_pb.Expression{
+						Expression: "`true`",
+					},
+				},
+			},
+			rejectVerifier,
+		)
+		require.NoError(t, err)
+		require.Error(t, dial(trustedAddr, rejectCfg))
+
+		// With skip_hostname_verification=false, both hostname and peer verifier are enforced.
+		strictCfg, _, _, err := util.NewTLSConfigAndRotatingRootCAsFromClientConfigurationWithPeerVerifier(
+			&configuration.ClientConfiguration{
+				ServerName:                   "server.example.com",
+				ServerCertificateAuthorities: string(pkiTrusted.caPEM),
+				ServerCertificateValidation: &configuration.ServerCertificateValidation{
+					SkipHostnameVerification: false,
+					ValidationJmespathExpression: &jmespath_pb.Expression{
+						Expression: "`true`",
+					},
+				},
+			},
+			allowVerifier,
+		)
+		require.NoError(t, err)
+		require.NoError(t, dial(trustedAddr, strictCfg))
+		wrongNameStrictCfg := strictCfg.Clone()
+		wrongNameStrictCfg.ServerName = "other.example.com"
+		require.Error(t, dial(trustedAddr, wrongNameStrictCfg))
 	})
 }
 
