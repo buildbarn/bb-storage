@@ -3,12 +3,16 @@ syntax = "proto3";
 package buildbarn.configuration.x509;
 
 import "github.com/buildbarn/bb-storage/pkg/proto/configuration/jmespath/jmespath.proto";
+import "github.com/buildbarn/bb-storage/pkg/proto/configuration/tls/tls.proto";
 
 option go_package = "github.com/buildbarn/bb-storage/pkg/proto/configuration/x509";
 
 message ClientCertificateVerifierConfiguration {
   // PEM data for the certificate authorities that should be used to
   // validate the client.
+  //
+  // Cannot be set at the same time as
+  // `client_certificate_authorities_files`.
   string client_certificate_authorities = 1;
 
   // This option allows specifying a boolean JMESPath expression that
@@ -64,4 +68,11 @@ message ClientCertificateVerifierConfiguration {
   //     `{}`
   buildbarn.configuration.jmespath.Expression
       metadata_extraction_jmespath_expression = 3;
+
+  // Load certificate authorities that should be used to validate the
+  // client from PEM files on disk, refreshed on an interval.
+  //
+  // Cannot be set at the same time as `client_certificate_authorities`.
+  buildbarn.configuration.tls.CertificateAuthoritiesFiles
+      client_certificate_authorities_files = 4;
 }
