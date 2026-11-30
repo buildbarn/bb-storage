@@ -1,0 +1,14 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "starlark",
+    srcs = ["function.go"],
+    importpath = "github.com/buildbarn/bb-storage/pkg/starlark",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/clock",
+        "//pkg/program",
+        "//pkg/proto/configuration/starlark",
+        "@net_starlark_go//starlark",
+    ],
+)
