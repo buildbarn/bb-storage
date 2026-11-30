@@ -2,9 +2,12 @@ package program
 
 import (
 	"context"
+	"errors"
 	"math"
 	"sync"
 	"sync/atomic"
+	"testing"
+	"time"
 
 	"github.com/buildbarn/bb-storage/pkg/util"
 )
@@ -98,13 +101,23 @@ func (sg *siblingsGroup) Go(routine Routine) {
 		panic("Attempted to create a goroutine in a group that is already completed")
 	}
 	go func() {
-		returned := &atomic.Bool{}
+		var contextDoneListenError func(msg string)
+		if testing.Testing() {
+			contextDoneListenError = func(msg string) {
+				sg.root.errorLogger.Log(errors.New(msg))
+			}
+		} else {
+			contextDoneListenError = func(msg string) {
+				panic(msg)
+			}
+		}
+		scopedCtx := newScopedContext(sg.siblingsContext, contextDoneListenError)
 		err := routine(
-			sg.siblingsContext,
-			&scopedGroup{group: sg, returned: returned},
-			&scopedGroup{group: dependenciesGroup{siblingsGroup: sg}, returned: returned},
+			scopedCtx,
+			&scopedGroup{group: sg, returned: scopedCtx.returned()},
+			&scopedGroup{group: dependenciesGroup{siblingsGroup: sg}, returned: scopedCtx.returned()},
 		)
-		returned.Store(true)
+		scopedCtx.markReturned()
 		if err != nil {
 			sg.root.errorLogger.Log(err)
 		}
@@ -146,14 +159,119 @@ func (dg dependenciesGroup) Go(routine Routine) {
 
 type scopedGroup struct {
 	group    Group
-	returned *atomic.Bool
+	returned <-chan struct{}
+}
+
+func (sg *scopedGroup) done() bool {
+	select {
+	case <-sg.returned:
+		return true
+	default:
+		return false
+	}
 }
 
 func (sg *scopedGroup) Go(routine Routine) {
-	if sg.returned.Load() {
+	if sg.done() {
 		panic("Attempted to create a routine in a group provided by a function that has already returned")
 	}
 	sg.group.Go(routine)
+}
+
+type scopedContext struct {
+	parentContext context.Context
+	// parentDone is the Done channel of the parent context.
+	parentDone <-chan struct{}
+	// scopedDone is the return value of the Done method.
+	scopedDone <-chan struct{}
+	// returnedCh is set to true when the owning function has returned.
+	returnedCh chan struct{}
+	// doneListenerClosed is used to synchronize waits.
+	doneListenerClosed chan struct{}
+}
+
+func newScopedContext(ctx context.Context, contextDoneListenError func(msg string)) *scopedContext {
+	scopedDone := make(chan struct{})
+
+	sc := &scopedContext{
+		parentContext:      ctx,
+		parentDone:         ctx.Done(),
+		scopedDone:         scopedDone,
+		returnedCh:         make(chan struct{}),
+		doneListenerClosed: make(chan struct{}),
+	}
+
+	go func() {
+		select {
+		case <-sc.parentDone:
+			close(scopedDone)
+		case <-sc.returnedCh:
+			// Best effort, check if anyone is still waiting on the done
+			// channel. It is still possible to have a reference to the
+			// channel and listen later, but checking for that would
+			// lead to leaking a goroutine.
+			select {
+			case scopedDone <- struct{}{}:
+				contextDoneListenError("Attempted to use done channel from a context provided by a function that has already been returned")
+			default:
+			}
+			close(scopedDone)
+		}
+		close(sc.doneListenerClosed)
+	}()
+	return sc
+}
+
+func (sc *scopedContext) returned() <-chan struct{} {
+	return sc.returnedCh
+}
+
+func (sc *scopedContext) markReturned() {
+	select {
+	case <-sc.parentDone:
+		// Parent already done, which might be reason for returning.
+		// Cannot blame anyone for waiting for the same context, so
+		// this is a happy path.
+	default:
+		close(sc.returnedCh)
+	}
+	<-sc.doneListenerClosed
+}
+
+func (sc *scopedContext) Deadline() (deadline time.Time, ok bool) {
+	select {
+	case <-sc.returnedCh:
+		panic("Attempted to access Deadline on a context provided by a function that has already returned")
+	default:
+		return sc.parentContext.Deadline()
+	}
+}
+
+func (sc *scopedContext) Done() <-chan struct{} {
+	select {
+	case <-sc.returnedCh:
+		panic("Attempted to access Done on a context provided by a function that has already returned")
+	default:
+		return sc.scopedDone
+	}
+}
+
+func (sc *scopedContext) Err() error {
+	select {
+	case <-sc.returnedCh:
+		panic("Attempted to access Err on a context provided by a function that has already returned")
+	default:
+		return sc.parentContext.Err()
+	}
+}
+
+func (sc *scopedContext) Value(key any) any {
+	select {
+	case <-sc.returnedCh:
+		panic("Attempted to access Value on a context provided by a function that has already returned")
+	default:
+		return sc.parentContext.Value(key)
+	}
 }
 
 func run(ctx context.Context, errorLogger util.ErrorLogger, routine Routine) {
