@@ -42,6 +42,11 @@ import (
 // 3a. When all D1-Sn have returned, ctxD1D is cancelled.
 // 3b. When all D2-Sn have returned, ctxD2D is cancelled.
 // 4. When all routines have returned and nothing is running, R returns.
+//
+// Note that the siblingsGroup and dependenciesGroup arguments are only
+// valid during the lifetime of the function. If they are stored for
+// later use, the function must also be kept alive. This is done to
+// protect against borrowing bugs where the wrong scope is used.
 type Routine func(ctx context.Context, siblingsGroup, dependenciesGroup Group) error
 
 // Group of routines. This interface can be used to launch additional
@@ -93,11 +98,14 @@ func (sg *siblingsGroup) Go(routine Routine) {
 		panic("Attempted to create a goroutine in a group that is already completed")
 	}
 	go func() {
-		if err := routine(
+		returned := &atomic.Bool{}
+		err := routine(
 			sg.siblingsContext,
-			sg,
-			dependenciesGroup{siblingsGroup: sg},
-		); err != nil {
+			&scopedGroup{group: sg, returned: returned},
+			&scopedGroup{group: dependenciesGroup{siblingsGroup: sg}, returned: returned},
+		)
+		returned.Store(true)
+		if err != nil {
 			sg.root.errorLogger.Log(err)
 		}
 
@@ -134,6 +142,18 @@ func (dg dependenciesGroup) Go(routine Routine) {
 		return nil
 	})
 	childSG.Go(routine)
+}
+
+type scopedGroup struct {
+	group    Group
+	returned *atomic.Bool
+}
+
+func (sg *scopedGroup) Go(routine Routine) {
+	if sg.returned.Load() {
+		panic("Attempted to create a routine in a group provided by a function that has already returned")
+	}
+	sg.group.Go(routine)
 }
 
 func run(ctx context.Context, errorLogger util.ErrorLogger, routine Routine) {

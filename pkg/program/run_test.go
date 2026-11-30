@@ -182,7 +182,7 @@ func (f *testFixture) terminate() error {
 	return <-f.resultRoot
 }
 
-func TestProgramGroup(t *testing.T) {
+func TestGroupTermination(t *testing.T) {
 	t.Run("DependenciesCancelledAfterSiblingRoutinesFinish", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			f := newTestFixture(t, "sib", "dep")
@@ -306,6 +306,39 @@ func TestProgramGroup(t *testing.T) {
 			<-f.ctxDep2Dep.Done()
 
 			require.NoError(t, f.terminate())
+		})
+	})
+}
+
+func TestGroupHarness(t *testing.T) {
+	t.Run("GoFromReturnedRoutineShouldPanic", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			err := program.RunLocal(t.Context(), func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
+				var savedSiblingsGroup program.Group
+				var savedDependenciesGroup program.Group
+				siblingsGroup.Go(func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
+					savedSiblingsGroup = siblingsGroup
+					savedDependenciesGroup = dependenciesGroup
+					return nil
+				})
+				// Let the sibling routine finish.
+				synctest.Wait()
+
+				require.PanicsWithValue(t, "Attempted to create a routine in a group provided by a function that has already returned", func() {
+					savedSiblingsGroup.Go(func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
+						require.FailNow(t, "Reusing a saved siblingsGroup is not allowed.")
+						return nil
+					})
+				})
+				require.PanicsWithValue(t, "Attempted to create a routine in a group provided by a function that has already returned", func() {
+					savedDependenciesGroup.Go(func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
+						require.FailNow(t, "Reusing a saved dependenciesGroup is not allowed.")
+						return nil
+					})
+				})
+				return nil
+			})
+			require.NoError(t, err)
 		})
 	})
 }
