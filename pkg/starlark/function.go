@@ -23,15 +23,28 @@ func (function *Function) newThread() *starlark.Thread {
 	return &starlark.Thread{}
 }
 
-func functionIsValid(name string, globals starlark.StringDict) error {
+func extractFunction(
+	name string,
+	globals starlark.StringDict,
+) (*starlark.Function, error) {
+
 	if len(globals) != 1 {
-		return fmt.Errorf(
-			"expected a single top-level function , got %d top-level bindings",
+		return nil, fmt.Errorf(
+			"Expected a single top-level function , got %d top-level bindings",
 			len(globals),
 		)
 	}
 
-	return nil
+	binding, ok := globals[name]
+	if !ok {
+		return nil, fmt.Errorf("function %s not found at the top level", name)
+	}
+
+	function, ok := binding.(*starlark.Function)
+	if !ok {
+		return nil, fmt.Errorf("binding %s is not a top-level function", name)
+	}
+	return function, nil
 }
 
 func loadFileOptions(config *pb.Function) *syntax.FileOptions {
@@ -59,30 +72,14 @@ func NewFunctionFromConfiguration(config *pb.Function) (*Function, error) {
 		return nil, err
 	}
 
-	if err := functionIsValid(config.Name, globals); err != nil {
+	function, err := extractFunction(config.Name, globals)
+	if err != nil {
 		err = util.StatusWrapWithCode(
 			err,
 			codes.FailedPrecondition,
 			"Invalid source code",
 		)
 		return nil, err
-	}
-
-	binding, ok := globals[config.Name]
-	if !ok {
-		return nil, util.StatusWrapWithCode(
-			fmt.Errorf("no function named %s", config.Name),
-			codes.FailedPrecondition,
-			"Invalid source code",
-		)
-	}
-
-	function, ok := binding.(*starlark.Function)
-	if !ok {
-		return nil, util.StatusWrapWithCode(
-			fmt.Errorf("The name %s is not a function", config.Name),
-			codes.FailedPrecondition, "Invalid source code",
-		)
 	}
 
 	return &Function{function: function}, nil
