@@ -22,28 +22,29 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-type Starlark struct {
+type Function struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Function      string                 `protobuf:"bytes,1,opt,name=function,proto3" json:"function,omitempty"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Function      string                 `protobuf:"bytes,2,opt,name=function,proto3" json:"function,omitempty"`
 	TestVectors   []*TestVector          `protobuf:"bytes,3,rep,name=test_vectors,json=testVectors,proto3" json:"test_vectors,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *Starlark) Reset() {
-	*x = Starlark{}
+func (x *Function) Reset() {
+	*x = Function{}
 	mi := &file_github_com_buildbarn_bb_storage_pkg_proto_configuration_starlark_starlark_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *Starlark) String() string {
+func (x *Function) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*Starlark) ProtoMessage() {}
+func (*Function) ProtoMessage() {}
 
-func (x *Starlark) ProtoReflect() protoreflect.Message {
+func (x *Function) ProtoReflect() protoreflect.Message {
 	mi := &file_github_com_buildbarn_bb_storage_pkg_proto_configuration_starlark_starlark_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -55,19 +56,26 @@ func (x *Starlark) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use Starlark.ProtoReflect.Descriptor instead.
-func (*Starlark) Descriptor() ([]byte, []int) {
+// Deprecated: Use Function.ProtoReflect.Descriptor instead.
+func (*Function) Descriptor() ([]byte, []int) {
 	return file_github_com_buildbarn_bb_storage_pkg_proto_configuration_starlark_starlark_proto_rawDescGZIP(), []int{0}
 }
 
-func (x *Starlark) GetFunction() string {
+func (x *Function) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Function) GetFunction() string {
 	if x != nil {
 		return x.Function
 	}
 	return ""
 }
 
-func (x *Starlark) GetTestVectors() []*TestVector {
+func (x *Function) GetTestVectors() []*TestVector {
 	if x != nil {
 		return x.TestVectors
 	}
@@ -130,9 +138,10 @@ var File_github_com_buildbarn_bb_storage_pkg_proto_configuration_starlark_starla
 
 const file_github_com_buildbarn_bb_storage_pkg_proto_configuration_starlark_starlark_proto_rawDesc = "" +
 	"\n" +
-	"Ogithub.com/buildbarn/bb-storage/pkg/proto/configuration/starlark/starlark.proto\x12 buildbarn.configuration.starlark\x1a\x1cgoogle/protobuf/struct.proto\"w\n" +
-	"\bStarlark\x12\x1a\n" +
-	"\bfunction\x18\x01 \x01(\tR\bfunction\x12O\n" +
+	"Ogithub.com/buildbarn/bb-storage/pkg/proto/configuration/starlark/starlark.proto\x12 buildbarn.configuration.starlark\x1a\x1cgoogle/protobuf/struct.proto\"\x8b\x01\n" +
+	"\bFunction\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
+	"\bfunction\x18\x02 \x01(\tR\bfunction\x12O\n" +
 	"\ftest_vectors\x18\x03 \x03(\v2,.buildbarn.configuration.starlark.TestVectorR\vtestVectors\"y\n" +
 	"\n" +
 	"TestVector\x12*\n" +
@@ -153,12 +162,12 @@ func file_github_com_buildbarn_bb_storage_pkg_proto_configuration_starlark_starl
 
 var file_github_com_buildbarn_bb_storage_pkg_proto_configuration_starlark_starlark_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
 var file_github_com_buildbarn_bb_storage_pkg_proto_configuration_starlark_starlark_proto_goTypes = []any{
-	(*Starlark)(nil),       // 0: buildbarn.configuration.starlark.Starlark
+	(*Function)(nil),       // 0: buildbarn.configuration.starlark.Function
 	(*TestVector)(nil),     // 1: buildbarn.configuration.starlark.TestVector
 	(*structpb.Value)(nil), // 2: google.protobuf.Value
 }
 var file_github_com_buildbarn_bb_storage_pkg_proto_configuration_starlark_starlark_proto_depIdxs = []int32{
-	1, // 0: buildbarn.configuration.starlark.Starlark.test_vectors:type_name -> buildbarn.configuration.starlark.TestVector
+	1, // 0: buildbarn.configuration.starlark.Function.test_vectors:type_name -> buildbarn.configuration.starlark.TestVector
 	2, // 1: buildbarn.configuration.starlark.TestVector.args:type_name -> google.protobuf.Value
 	2, // 2: buildbarn.configuration.starlark.TestVector.expected_output:type_name -> google.protobuf.Value
 	3, // [3:3] is the sub-list for method output_type

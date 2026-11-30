@@ -6,10 +6,13 @@ import "google/protobuf/struct.proto";
 
 option go_package = "github.com/buildbarn/bb-storage/pkg/proto/configuration/starlark";
 
-message Starlark {
+message Function {
+  // The name of the function.
+  // Used to reference the function in the starlark runtime.
+  string name = 1;
   // The functions definition.
   // Only single top-level function definition is allowed.
-  string function = 1;
+  string function = 2;
 
   // A list of test vectors that will be evaluated on startup. If one of
   // the test vectors fails, then the runtime fail to start.
