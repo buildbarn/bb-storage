@@ -2,6 +2,7 @@ package program
 
 import (
 	"context"
+	"math"
 	"sync"
 	"sync/atomic"
 
@@ -59,8 +60,10 @@ type groupsRoot struct {
 // siblingsGroup is a group of routines that are all siblings with
 // respect to each other.
 type siblingsGroup struct {
-	root                *groupsRoot
-	siblingsActive      atomic.Uint32
+	root *groupsRoot
+	// A negative value indicates that the group has been completed and
+	// no new routines are allowed.
+	siblingsActive      atomic.Int32
 	siblingsContext     context.Context
 	siblingsCancel      context.CancelFunc
 	dependenciesContext context.Context
@@ -68,7 +71,7 @@ type siblingsGroup struct {
 }
 
 // newSiblingsGroup constructs a new siblingsGroup that contains exactly
-// one routine. The caller MUST call runRoutine() on it after creation
+// one routine. The caller MUST call Go() on it after creation
 // to actually start execution of this routine.
 func newSiblingsGroup(siblingsContext context.Context, root *groupsRoot) *siblingsGroup {
 	siblingsContext, siblingsCancel := context.WithCancel(siblingsContext)
@@ -80,35 +83,35 @@ func newSiblingsGroup(siblingsContext context.Context, root *groupsRoot) *siblin
 		dependenciesContext: dependenciesContext,
 		dependenciesCancel:  dependenciesCancel,
 	}
-	sg.siblingsActive.Store(1)
 	root.siblingsGroupsCount.Add(1)
 	return sg
 }
 
-func (sg *siblingsGroup) runRoutine(routine Routine) {
-	if err := routine(
-		sg.siblingsContext,
-		sg,
-		dependenciesGroup{siblingsGroup: sg},
-	); err != nil {
-		sg.root.errorLogger.Log(err)
-	}
-
-	if sg.siblingsActive.Add(^uint32(0)) == 0 {
-		// This is the last sibling that terminated. We can now
-		// safely terminate our dependencies. Also cancel the
-		// siblingsContext if not already done.
-		sg.siblingsCancel()
-		sg.dependenciesCancel()
-		sg.root.siblingsGroupsCount.Done()
-	}
-}
-
 func (sg *siblingsGroup) Go(routine Routine) {
-	if sg.siblingsActive.Add(1) < 2 {
+	if sg.siblingsActive.Add(1) < 0 {
+		sg.siblingsActive.Add(-1)
 		panic("Attempted to create a goroutine in a group that is already completed")
 	}
-	go sg.runRoutine(routine)
+	go func() {
+		if err := routine(
+			sg.siblingsContext,
+			sg,
+			dependenciesGroup{siblingsGroup: sg},
+		); err != nil {
+			sg.root.errorLogger.Log(err)
+		}
+
+		if sg.siblingsActive.Add(-1) == 0 {
+			if sg.siblingsActive.CompareAndSwap(0, math.MinInt32) {
+				// This is the last sibling that terminated. We can now
+				// safely terminate our dependencies. Also cancel the
+				// siblingsContext if not already done.
+				sg.siblingsCancel()
+				sg.dependenciesCancel()
+				sg.root.siblingsGroupsCount.Done()
+			}
+		}
+	}()
 }
 
 type dependenciesGroup struct {
@@ -117,7 +120,7 @@ type dependenciesGroup struct {
 
 func (dg dependenciesGroup) Go(routine Routine) {
 	sg := dg.siblingsGroup
-	if sg.siblingsActive.Load() == 0 {
+	if sg.siblingsActive.Load() < 0 {
 		panic("Attempted to create a goroutine in a group that is already completed")
 	}
 
@@ -126,7 +129,7 @@ func (dg dependenciesGroup) Go(routine Routine) {
 	childSG := newSiblingsGroup(sg.dependenciesContext, sg.root)
 	// Keep this siblings group alive at least until childSG should be
 	// terminated.
-	go childSG.runRoutine(func(ctx context.Context, siblingGroup, dependenciesGroup Group) error {
+	childSG.Go(func(ctx context.Context, siblingGroup, dependenciesGroup Group) error {
 		<-childSG.siblingsContext.Done()
 		return nil
 	})
@@ -138,6 +141,6 @@ func run(ctx context.Context, errorLogger util.ErrorLogger, routine Routine) {
 		errorLogger: errorLogger,
 	}
 	sg := newSiblingsGroup(ctx, &root)
-	sg.runRoutine(routine)
+	sg.Go(routine)
 	root.siblingsGroupsCount.Wait()
 }
