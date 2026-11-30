@@ -89,7 +89,7 @@ func (a *remoteAuthorizer) authorizeSingle(ctx context.Context, instanceName dig
 		return response.err
 	}
 
-	requestBytes, err := proto.Marshal(request)
+	requestBytes, err := proto.MarshalOptions{Deterministic: true}.Marshal(request)
 	if err != nil {
 		return util.StatusWrapWithCode(err, codes.PermissionDenied, "Failed to marshal authorize request")
 	}

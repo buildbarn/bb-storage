@@ -85,7 +85,7 @@ func (a *remoteRequestHeadersAuthenticator) Authenticate(ctx context.Context, he
 		return response.authMetadata, response.err
 	}
 
-	requestBytes, err := proto.Marshal(request)
+	requestBytes, err := proto.MarshalOptions{Deterministic: true}.Marshal(request)
 	if err != nil {
 		return nil, util.StatusWrapWithCode(err, codes.Unauthenticated, "Failed to marshal authenticate request")
 	}
