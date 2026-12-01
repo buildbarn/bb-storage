@@ -1,0 +1,165 @@
+package starlark
+
+import (
+	"fmt"
+	"math"
+
+	"go.starlark.net/starlark"
+)
+
+type StarlarkType interface {
+	~string | ~int | ~int64 | ~bool |
+		~[]string | ~[]int | ~[]int64 | ~[]bool |
+		~map[string]string | ~map[string]int |
+		~map[string]int64 | ~map[string]bool
+}
+
+func intoValues[T StarlarkType](t []T) starlark.Value {
+	result := make([]starlark.Value, len(t))
+	for i, v := range t {
+		result[i] = IntoValue(v)
+	}
+	return starlark.NewList(result)
+}
+
+func intoDictValues[T StarlarkType](t map[string]T) starlark.Value {
+	dict := starlark.NewDict(len(t))
+	for k, v := range t {
+		dict.SetKey(starlark.String(k), IntoValue(v))
+	}
+	return starlark.Value(dict)
+}
+
+func IntoValue[T StarlarkType](t T) starlark.Value {
+	switch v := any(t).(type) {
+	case string:
+		return starlark.String(v)
+	case int:
+		return starlark.MakeInt(v)
+	case int64:
+		return starlark.MakeInt64(v)
+	case bool:
+		return starlark.Bool(v)
+	case []string:
+		return intoValues(v)
+	case []int:
+		return intoValues(v)
+	case []int64:
+		return intoValues(v)
+	case []bool:
+		return intoValues(v)
+	case map[string]string:
+		return intoDictValues(v)
+	case map[string]int:
+		return intoDictValues(v)
+	case map[string]int64:
+		return intoDictValues(v)
+	case map[string]bool:
+		return intoDictValues(v)
+	default:
+		return nil
+	}
+}
+
+func fromValues[T StarlarkType](t starlark.Value) ([]T, error) {
+	value, ok := t.(*starlark.List)
+	if !ok {
+		return nil, fmt.Errorf("expected list, got %s", t.Type())
+	}
+	res := make([]T, 0, value.Len())
+	for v := range value.Elements() {
+		item, err := FromValue[T](v)
+		if err != nil {
+			return nil, err
+		}
+		res = append(res, item)
+	}
+	return res, nil
+}
+
+func fromValuesMap[T StarlarkType](t starlark.Value) (map[string]T, error) {
+	value, ok := t.(*starlark.Dict)
+	if !ok {
+		return nil, fmt.Errorf("expected dict, got %s", t.Type())
+	}
+	res := make(map[string]T, value.Len())
+	for k, v := range value.Entries() {
+		key, err := FromValue[string](k)
+		if err != nil {
+			return nil, fmt.Errorf("expected string key, got %s", k.Type())
+		}
+		item, err := FromValue[T](v)
+		if err != nil {
+			return nil, err
+		}
+		res[key] = item
+	}
+	return res, nil
+}
+
+func fromStringValue(t starlark.Value) (string, error) {
+	value, ok := t.(starlark.String)
+	if !ok {
+		return "", fmt.Errorf("expected string, got %s", t.Type())
+	}
+	return string(value), nil
+}
+
+func fromInt64Value(t starlark.Value) (int64, error) {
+	intValue, ok := t.(starlark.Int)
+	if !ok {
+		return 0, fmt.Errorf("expected int, got %s", t.Type())
+	}
+	value, ok := intValue.Int64()
+	if !ok {
+		return 0, fmt.Errorf("Int value is out of int64 range")
+	}
+	return value, nil
+}
+
+func fromIntValue(t starlark.Value) (int, error) {
+	value, err := fromInt64Value(t)
+	if err != nil {
+		return 0, err
+	}
+	if value < int64(math.MinInt32) || value > int64(math.MaxInt32) {
+		return 0, fmt.Errorf("Int value is out of int range")
+	}
+	return int(value), nil
+}
+
+func fromBoolValue(t starlark.Value) (bool, error) {
+	boolValue, ok := t.(starlark.Bool)
+	if !ok {
+		return false, fmt.Errorf("expected bool, got %s", t.Type())
+	}
+	return bool(boolValue), nil
+}
+
+func FromValue[T StarlarkType](t starlark.Value) (T, error) {
+	var empty T
+	valueType := t.Type()
+
+	switch any(empty).(type) {
+	case string:
+		value, err := fromStringValue(t)
+		return any(value).(T), err
+	case int:
+		value, err := fromIntValue(t)
+		return any(value).(T), err
+	case int64:
+		value, err := fromInt64Value(t)
+		return any(value).(T), err
+	case bool:
+		value, err := fromBoolValue(t)
+		return any(value).(T), err
+	case []string, []int, []int64, []bool:
+		value, err := fromValues[T](t)
+		return any(value).(T), err
+	case map[string]string, map[string]int, map[string]int64, map[string]bool:
+		value, err := fromValuesMap[T](t)
+		return any(value).(T), err
+	default:
+		return empty, fmt.Errorf("unexpected type %s", valueType)
+	}
+}

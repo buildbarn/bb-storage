@@ -3,8 +3,8 @@ load("@rules_go//go:def.bzl", "go_library")
 go_library(
     name = "starlark",
     srcs = [
-        "arguments.go",
         "function.go",
+        "values.go",
     ],
     importpath = "github.com/buildbarn/bb-storage/pkg/starlark",
     visibility = ["//visibility:public"],

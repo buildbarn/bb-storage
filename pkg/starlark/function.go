@@ -14,11 +14,6 @@ type Function struct {
 	function *starlark.Function
 }
 
-func (f *Function) NewArgs() *Args {
-	args := make(Args, 0, f.function.NumParams())
-	return &args
-}
-
 func (function *Function) newThread() *starlark.Thread {
 	return &starlark.Thread{}
 }
@@ -85,24 +80,21 @@ func NewFunctionFromConfiguration(config *pb.Function) (*Function, error) {
 	return &Function{function: function}, nil
 }
 
-func (f *Function) Call[T StarlarkType](args ...T) (starlark.Value, error) {
-	valueArgs := f.NewArgs()
+func (f *Function) Call[T StarlarkType, R StarlarkType](args ...T) (R, error) {
+	var empty R
+	valueArgs := make([]starlark.Value, 0, len(args))
 	for _, arg := range args {
-		valueArgs.Add(arg)
+		valueArgs = append(valueArgs, IntoValue(arg))
 	}
-	result, err := f.CallWithArgs(valueArgs)
+	result, err := f.RawCall(valueArgs...)
 	if err != nil {
-		return nil, err
+		return empty, err
 	}
-	return result, nil
-}
-
-func (f *Function) CallWithArgs(args *Args) (starlark.Value, error) {
-	result, err := f.RawCall(*args...)
+	goValue, err := FromValue[R](result)
 	if err != nil {
-		return nil, err
+		return empty, err
 	}
-	return result, nil
+	return goValue, nil
 }
 
 func (f *Function) RawCall(args ...starlark.Value) (starlark.Value, error) {
