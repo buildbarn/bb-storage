@@ -10,13 +10,20 @@ message Function {
   // The name of the function.
   // Used to reference the function in the starlark runtime.
   string name = 1;
+
   // The functions definition.
   // Only single top-level function definition is allowed.
   string function = 2;
 
+  // The maximum number of evaluation steps.
+  uint64 max_steps = 3;
+
+  // Whether recursion is allowed in the starlark runtime.
+  bool allow_recursion = 4;
+
   // A list of test vectors that will be evaluated on startup. If one of
   // the test vectors fails, then the runtime fail to start.
-  repeated TestVector test_vectors = 3;
+  repeated TestVector test_vectors = 5;
 }
 
 message TestVector {

@@ -12,10 +12,13 @@ import (
 
 type Function struct {
 	function *starlark.Function
+	maxSteps uint64
 }
 
-func (*Function) newThread() *starlark.Thread {
-	return &starlark.Thread{}
+func (function *Function) newThread() *starlark.Thread {
+	thread := starlark.Thread{}
+	thread.SetMaxExecutionSteps(function.maxSteps)
+	return &thread
 }
 
 func extractFunction(
@@ -42,7 +45,9 @@ func extractFunction(
 }
 
 func loadFileOptions(config *pb.Function) *syntax.FileOptions {
-	return &syntax.FileOptions{}
+	return &syntax.FileOptions{
+		Recursion: config.AllowRecursion,
+	}
 }
 
 func NewFunctionFromConfiguration(config *pb.Function) (*Function, error) {
@@ -76,7 +81,10 @@ func NewFunctionFromConfiguration(config *pb.Function) (*Function, error) {
 		return nil, err
 	}
 
-	return &Function{function: function}, nil
+	return &Function{
+		function: function,
+		maxSteps: config.MaxSteps,
+	}, nil
 }
 
 func (f *Function) Call[T, R StarlarkType](args ...T) (R, error) {
