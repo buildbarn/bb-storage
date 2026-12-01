@@ -230,6 +230,8 @@ func fromProtoStruct(value *structpb.Value_StructValue) (starlark.Value, error) 
 
 func fromProtoValue(value *structpb.Value) (starlark.Value, error) {
 	switch kind := value.GetKind().(type) {
+	case *structpb.Value_NullValue:
+		return starlark.None, nil
 	case *structpb.Value_StringValue:
 		return starlark.String(kind.StringValue), nil
 	case *structpb.Value_BoolValue:

@@ -178,6 +178,41 @@ func TestNewFunctionFromConfiguration(t *testing.T) {
 		require.NoError(t, err)
 	})
 
+	t.Run("PassingTestVectorsWithNone", func(t *testing.T) {
+		_, err := starlark.NewFunctionFromConfiguration(newConfiguration(t, `{
+			"name": "identity",
+			"function": "def identity(x):\n  return x",
+			"testVectors": [
+				{"args": [null], "expectedOutput": null},
+				{"args": [[null, 1]], "expectedOutput": [null, 1]},
+				{"args": [{"a": null}], "expectedOutput": {"a": null}}
+			]
+		}`))
+		require.NoError(t, err)
+	})
+
+	t.Run("FailingTestVectorWithNone", func(t *testing.T) {
+		_, err := starlark.NewFunctionFromConfiguration(newConfiguration(t, `{
+			"name": "identity",
+			"function": "def identity(x):\n  return x",
+			"testVectors": [
+				{"args": [0], "expectedOutput": null}
+			]
+		}`))
+		testutil.RequireEqualStatus(t, status.Error(codes.FailedPrecondition, "Test vector 0: Expected output None, got 0"), err)
+	})
+
+	t.Run("MissingExpectedOutput", func(t *testing.T) {
+		_, err := starlark.NewFunctionFromConfiguration(newConfiguration(t, `{
+			"name": "identity",
+			"function": "def identity(x):\n  return x",
+			"testVectors": [
+				{"args": [null]}
+			]
+		}`))
+		testutil.RequirePrefixedStatus(t, status.Error(codes.InvalidArgument, "Test vector 0: Invalid expected output: "), err)
+	})
+
 	t.Run("FailingTestVector", func(t *testing.T) {
 		_, err := starlark.NewFunctionFromConfiguration(newConfiguration(t, `{
 			"name": "add",
