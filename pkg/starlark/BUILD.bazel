@@ -21,10 +21,18 @@ go_library(
 
 go_test(
     name = "starlark_test",
-    srcs = ["values_test.go"],
+    srcs = [
+        "function_test.go",
+        "values_test.go",
+    ],
     deps = [
         ":starlark",
+        "//pkg/proto/configuration/starlark",
+        "//pkg/testutil",
         "@com_github_stretchr_testify//require",
         "@net_starlark_go//starlark",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//encoding/protojson",
     ],
 )
