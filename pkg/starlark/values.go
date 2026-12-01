@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"go.starlark.net/starlark"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // Convertible is a type constraint for Go types that can be converted to and
@@ -196,5 +197,53 @@ func FromValue[T Convertible](t starlark.Value) (T, error) {
 		return any(value).(T), err
 	default:
 		return empty, fmt.Errorf("unexpected type %s", valueType)
+	}
+}
+
+func fromProtoList(value *structpb.Value_ListValue) (starlark.Value, error) {
+	elements := make([]starlark.Value, 0, len(value.ListValue.GetValues()))
+	for _, v := range value.ListValue.GetValues() {
+		element, err := fromProtoValue(v)
+		if err != nil {
+			return nil, err
+		}
+		elements = append(elements, element)
+	}
+	return starlark.NewList(elements), nil
+}
+
+func fromProtoStruct(value *structpb.Value_StructValue) (starlark.Value, error) {
+	fields := value.StructValue.GetFields()
+	dict := starlark.NewDict(len(fields))
+	// Insert keys in sorted order, as intoDictValues() does.
+	for _, k := range slices.Sorted(maps.Keys(fields)) {
+		v, err := fromProtoValue(fields[k])
+		if err != nil {
+			return nil, err
+		}
+		if err := dict.SetKey(starlark.String(k), v); err != nil {
+			return nil, err
+		}
+	}
+	return dict, nil
+}
+
+func fromProtoValue(value *structpb.Value) (starlark.Value, error) {
+	switch kind := value.GetKind().(type) {
+	case *structpb.Value_StringValue:
+		return starlark.String(kind.StringValue), nil
+	case *structpb.Value_BoolValue:
+		return starlark.Bool(kind.BoolValue), nil
+	case *structpb.Value_NumberValue:
+		if kind.NumberValue != math.Trunc(kind.NumberValue) {
+			return nil, fmt.Errorf("number %v is not an integer", kind.NumberValue)
+		}
+		return starlark.NumberToInt(starlark.Float(kind.NumberValue))
+	case *structpb.Value_ListValue:
+		return fromProtoList(kind)
+	case *structpb.Value_StructValue:
+		return fromProtoStruct(kind)
+	default:
+		return nil, fmt.Errorf("unsupported value %v", value.AsInterface())
 	}
 }

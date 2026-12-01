@@ -8,11 +8,12 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
-// Function is a Starlark function loaded from configuration, which can be
-// called with Go or Starlark values. Every call runs on a new thread, subject
-// to the configured execution step limit.
+// Function is a Starlark function. It can be called with Go or Starlark values.
+// Every call runs on a new thread, subject to the configured execution step
+// limit.
 type Function struct {
 	function *starlark.Function
 	maxSteps uint64
@@ -53,48 +54,103 @@ func loadFileOptions(config *pb.Function) *syntax.FileOptions {
 	}
 }
 
-// NewFunctionFromConfiguration creates a Function by executing the script in
-// the configuration. The script must define exactly one top-level binding: a
-// function whose name matches the configured name.
+// NewFunction creates a Function with the given name, script and options.
+// The script must define exactly one top-level binding: a function whose name
+// matches the given name.
 //
 // It returns InvalidArgument if the script cannot be parsed or executed, and
 // FailedPrecondition if the script doesn't define the expected function. The
 // step limit applies to calls, not to loading the script.
-func NewFunctionFromConfiguration(config *pb.Function) (*Function, error) {
-	thread := starlark.Thread{
-		Name: fmt.Sprintf("loading-%s", config.Name),
-	}
+func NewFunction(
+	name string,
+	script string,
+	maxSteps uint64,
+	recursion bool,
+) (*Function, error) {
 
+	thread := starlark.Thread{
+		Name: fmt.Sprintf("loading-%s", name),
+	}
 	globals, err := starlark.ExecFileOptions(
-		loadFileOptions(config),
+		&syntax.FileOptions{
+			Recursion: recursion,
+		},
 		&thread,
-		fmt.Sprintf("%s.star", config.Name),
-		config.Function,
+		fmt.Sprintf("%s.star", name),
+		script,
 		nil,
 	)
 	if err != nil {
-		err = util.StatusWrapWithCode(
-			err,
-			codes.InvalidArgument,
-			"Failed to parse script",
-		)
-		return nil, err
+		return nil, util.StatusWrapWithCode(err, codes.InvalidArgument, "Failed to load script")
 	}
 
-	function, err := extractFunction(config.Name, globals)
+	function, err := extractFunction(name, globals)
 	if err != nil {
-		err = util.StatusWrapWithCode(
-			err,
-			codes.FailedPrecondition,
-			"Invalid source code",
-		)
+		err = util.StatusWrapWithCode(err, codes.FailedPrecondition, "Invalid source code")
 		return nil, err
 	}
 
 	return &Function{
 		function: function,
-		maxSteps: config.MaxSteps,
+		maxSteps: maxSteps,
 	}, nil
+}
+
+// checkTestVector calls the function with the arguments of the test vector,
+// and checks that the result equals the expected output.
+func (f *Function) checkTestVector(t *pb.TestVector) error {
+	args := make([]starlark.Value, 0, len(t.GetArgs()))
+	for i, a := range t.GetArgs() {
+		arg, err := fromProtoValue(a)
+		if err != nil {
+			return util.StatusWrapfWithCode(err, codes.InvalidArgument, "Invalid argument %d", i)
+		}
+		args = append(args, arg)
+	}
+	expected, err := fromProtoValue(t.GetExpectedOutput())
+	if err != nil {
+		return util.StatusWrapWithCode(err, codes.InvalidArgument, "Invalid expected output")
+	}
+
+	result, err := f.RawCall(args...)
+	if err != nil {
+		return util.StatusWrapWithCode(err, codes.FailedPrecondition, "Failed to call function")
+	}
+	equal, err := starlark.Equal(expected, result)
+	if err != nil {
+		return util.StatusWrapWithCode(err, codes.FailedPrecondition, "Failed to compare output")
+	}
+	if !equal {
+		return status.Errorf(codes.FailedPrecondition, "Expected output %s, got %s", expected, result)
+	}
+	return nil
+}
+
+// NewFunctionFromConfiguration creates a Function by executing the script in
+// the configuration. The script must define exactly one top-level binding: a
+// function whose name matches the configured name.
+//
+// The function is then checked against the configured test vectors, and is only
+// returned if all of them pass.
+//
+// It returns InvalidArgument if the script cannot be parsed or executed, or if
+// a test vector contains an unsupported value. It returns FailedPrecondition if
+// the script doesn't define the expected function, or if a test vector fails.
+// The step limit applies to calls, including those made for test vectors, but
+// not to loading the script.
+func NewFunctionFromConfiguration(config *pb.Function) (*Function, error) {
+	function, err := NewFunction(config.Name, config.Function, config.MaxSteps, config.AllowRecursion)
+	if err != nil {
+		return nil, err
+	}
+
+	for i, t := range config.TestVectors {
+		if err := function.checkTestVector(t); err != nil {
+			return nil, util.StatusWrapf(err, "Test vector %d", i)
+		}
+	}
+
+	return function, nil
 }
 
 // Call invokes the function with args converted to Starlark values, and
@@ -124,12 +180,7 @@ func (f *Function) Call[T, R Convertible](args ...T) (R, error) {
 // arguments, and returns its result without conversion. A configured step
 // limit of zero means no limit.
 func (f *Function) RawCall(args ...starlark.Value) (starlark.Value, error) {
-	result, err := starlark.Call(
-		f.newThread(),
-		f.function,
-		starlark.Tuple(args),
-		nil,
-	)
+	result, err := starlark.Call(f.newThread(), f.function, starlark.Tuple(args), nil)
 	if err != nil {
 		return nil, err
 	}
