@@ -8,10 +8,10 @@ import (
 )
 
 type StarlarkType interface {
-	~string | ~int | ~int64 | ~bool |
-		~[]string | ~[]int | ~[]int64 | ~[]bool |
-		~map[string]string | ~map[string]int |
-		~map[string]int64 | ~map[string]bool
+	string | int | int64 | bool |
+		[]string | []int | []int64 | []bool |
+		map[string]string | map[string]int |
+		map[string]int64 | map[string]bool
 }
 
 func intoValues[T StarlarkType](t []T) starlark.Value {

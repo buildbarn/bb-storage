@@ -14,7 +14,7 @@ type Function struct {
 	function *starlark.Function
 }
 
-func (function *Function) newThread() *starlark.Thread {
+func (*Function) newThread() *starlark.Thread {
 	return &starlark.Thread{}
 }
 
@@ -22,7 +22,6 @@ func extractFunction(
 	name string,
 	globals starlark.StringDict,
 ) (*starlark.Function, error) {
-
 	if len(globals) != 1 {
 		return nil, fmt.Errorf(
 			"Expected a single top-level function , got %d top-level bindings",
@@ -80,7 +79,7 @@ func NewFunctionFromConfiguration(config *pb.Function) (*Function, error) {
 	return &Function{function: function}, nil
 }
 
-func (f *Function) Call[T StarlarkType, R StarlarkType](args ...T) (R, error) {
+func (f *Function) Call[T, R StarlarkType](args ...T) (R, error) {
 	var empty R
 	valueArgs := make([]starlark.Value, 0, len(args))
 	for _, arg := range args {
