@@ -13,9 +13,9 @@ import (
 // Convertible is a type constraint for Go types that can be converted to and
 // from Starlark values.
 type Convertible interface {
-	string | int | int64 | float64 | bool |
-		[]string | []int | []int64 | []float64 | []bool |
-		map[string]string | map[string]int | map[string]int64 |
+	string | int64 | float64 | bool |
+		[]string | []int64 | []float64 | []bool |
+		map[string]string | map[string]int64 |
 		map[string]float64 | map[string]bool
 }
 
@@ -48,8 +48,6 @@ func IntoValue[T Convertible](t T) starlark.Value {
 	switch v := any(t).(type) {
 	case string:
 		return starlark.String(v)
-	case int:
-		return starlark.MakeInt(v)
 	case int64:
 		return starlark.MakeInt64(v)
 	case float64:
@@ -58,8 +56,6 @@ func IntoValue[T Convertible](t T) starlark.Value {
 		return starlark.Bool(v)
 	case []string:
 		return intoValues(v)
-	case []int:
-		return intoValues(v)
 	case []int64:
 		return intoValues(v)
 	case []float64:
@@ -67,8 +63,6 @@ func IntoValue[T Convertible](t T) starlark.Value {
 	case []bool:
 		return intoValues(v)
 	case map[string]string:
-		return intoDictValues(v)
-	case map[string]int:
 		return intoDictValues(v)
 	case map[string]int64:
 		return intoDictValues(v)
@@ -137,17 +131,6 @@ func fromInt64Value(t starlark.Value) (int64, error) {
 	return value, nil
 }
 
-func fromIntValue(t starlark.Value) (int, error) {
-	value, err := fromInt64Value(t)
-	if err != nil {
-		return 0, err
-	}
-	if value < int64(math.MinInt32) || value > int64(math.MaxInt32) {
-		return 0, fmt.Errorf("Int value is out of int range")
-	}
-	return int(value), nil
-}
-
 func fromFloatValue(t starlark.Value) (float64, error) {
 	value, ok := t.(starlark.Float)
 	if !ok {
@@ -166,8 +149,7 @@ func fromBoolValue(t starlark.Value) (bool, error) {
 
 // FromValue converts a Starlark value to a Go value of type T. Slices require
 // a list, and maps require a dict with string keys. It returns an error if the
-// type doesn't match, or if an integer is out of range. Values of type int are
-// limited to the 32-bit range.
+// type doesn't match, or if an integer is outside the int64 range.
 func FromValue[T Convertible](t starlark.Value) (T, error) {
 	var empty T
 	valueType := t.Type()
@@ -175,9 +157,6 @@ func FromValue[T Convertible](t starlark.Value) (T, error) {
 	switch any(empty).(type) {
 	case string:
 		value, err := fromStringValue(t)
-		return any(value).(T), err
-	case int:
-		value, err := fromIntValue(t)
 		return any(value).(T), err
 	case int64:
 		value, err := fromInt64Value(t)
@@ -191,9 +170,6 @@ func FromValue[T Convertible](t starlark.Value) (T, error) {
 	case []string:
 		value, err := fromValues[string](t)
 		return any(value).(T), err
-	case []int:
-		value, err := fromValues[int](t)
-		return any(value).(T), err
 	case []int64:
 		value, err := fromValues[int64](t)
 		return any(value).(T), err
@@ -205,9 +181,6 @@ func FromValue[T Convertible](t starlark.Value) (T, error) {
 		return any(value).(T), err
 	case map[string]string:
 		value, err := fromValuesMap[string](t)
-		return any(value).(T), err
-	case map[string]int:
-		value, err := fromValuesMap[int](t)
 		return any(value).(T), err
 	case map[string]int64:
 		value, err := fromValuesMap[int64](t)

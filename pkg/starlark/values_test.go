@@ -30,16 +30,10 @@ func TestValueRoundTrip(t *testing.T) {
 		t.Run("Unicode", testRoundTrip("héllo, 世界"))
 	})
 
-	t.Run("Int", func(t *testing.T) {
-		t.Run("Zero", testRoundTrip(0))
-		t.Run("Positive", testRoundTrip(5))
-		t.Run("Negative", testRoundTrip(-10))
-		t.Run("Min", testRoundTrip(math.MinInt32))
-		t.Run("Max", testRoundTrip(math.MaxInt32))
-	})
-
 	t.Run("Int64", func(t *testing.T) {
 		t.Run("Zero", testRoundTrip(int64(0)))
+		t.Run("Positive", testRoundTrip(int64(5)))
+		t.Run("Negative", testRoundTrip(int64(-10)))
 		t.Run("Min", testRoundTrip(int64(math.MinInt64)))
 		t.Run("Max", testRoundTrip(int64(math.MaxInt64)))
 	})
@@ -61,11 +55,6 @@ func TestValueRoundTrip(t *testing.T) {
 		t.Run("NonEmpty", testRoundTrip([]string{"a", "", "b"}))
 	})
 
-	t.Run("IntSlice", func(t *testing.T) {
-		t.Run("Empty", testRoundTrip([]int{}))
-		t.Run("NonEmpty", testRoundTrip([]int{1, 0, -1}))
-	})
-
 	t.Run("Int64Slice", func(t *testing.T) {
 		t.Run("Empty", testRoundTrip([]int64{}))
 		t.Run("NonEmpty", testRoundTrip([]int64{math.MinInt64, 0, math.MaxInt64}))
@@ -84,11 +73,6 @@ func TestValueRoundTrip(t *testing.T) {
 	t.Run("StringMap", func(t *testing.T) {
 		t.Run("Empty", testRoundTrip(map[string]string{}))
 		t.Run("NonEmpty", testRoundTrip(map[string]string{"a": "x", "b": ""}))
-	})
-
-	t.Run("IntMap", func(t *testing.T) {
-		t.Run("Empty", testRoundTrip(map[string]int{}))
-		t.Run("NonEmpty", testRoundTrip(map[string]int{"a": 1, "b": -1}))
 	})
 
 	t.Run("Int64Map", func(t *testing.T) {
@@ -147,8 +131,6 @@ func TestValueInverseRoundTrip(t *testing.T) {
 
 		zero     = go_starlark.MakeInt(0)
 		negative = go_starlark.MakeInt(-10)
-		minInt32 = go_starlark.MakeInt(math.MinInt32)
-		maxInt32 = go_starlark.MakeInt(math.MaxInt32)
 		minInt64 = go_starlark.MakeInt64(math.MinInt64)
 		maxInt64 = go_starlark.MakeInt64(math.MaxInt64)
 
@@ -165,15 +147,9 @@ func TestValueInverseRoundTrip(t *testing.T) {
 		t.Run("Unicode", testInverseRoundTrip[string](unicode))
 	})
 
-	t.Run("Int", func(t *testing.T) {
-		t.Run("Zero", testInverseRoundTrip[int](zero))
-		t.Run("Negative", testInverseRoundTrip[int](negative))
-		t.Run("Min", testInverseRoundTrip[int](minInt32))
-		t.Run("Max", testInverseRoundTrip[int](maxInt32))
-	})
-
 	t.Run("Int64", func(t *testing.T) {
 		t.Run("Zero", testInverseRoundTrip[int64](zero))
+		t.Run("Negative", testInverseRoundTrip[int64](negative))
 		t.Run("Min", testInverseRoundTrip[int64](minInt64))
 		t.Run("Max", testInverseRoundTrip[int64](maxInt64))
 	})
@@ -191,11 +167,6 @@ func TestValueInverseRoundTrip(t *testing.T) {
 	t.Run("StringSlice", func(t *testing.T) {
 		t.Run("Empty", testInverseRoundTrip[[]string](newList()))
 		t.Run("NonEmpty", testInverseRoundTrip[[]string](newList(hello, emptyString, unicode)))
-	})
-
-	t.Run("IntSlice", func(t *testing.T) {
-		t.Run("Empty", testInverseRoundTrip[[]int](newList()))
-		t.Run("NonEmpty", testInverseRoundTrip[[]int](newList(maxInt32, zero, negative)))
 	})
 
 	t.Run("Int64Slice", func(t *testing.T) {
@@ -218,14 +189,6 @@ func TestValueInverseRoundTrip(t *testing.T) {
 		t.Run("NonEmpty", testInverseRoundTrip[map[string]string](newDict(t, map[string]go_starlark.Value{
 			"a": hello,
 			"b": emptyString,
-		})))
-	})
-
-	t.Run("IntMap", func(t *testing.T) {
-		t.Run("Empty", testInverseRoundTrip[map[string]int](newDict(t, nil)))
-		t.Run("NonEmpty", testInverseRoundTrip[map[string]int](newDict(t, map[string]go_starlark.Value{
-			"a": maxInt32,
-			"b": negative,
 		})))
 	})
 
