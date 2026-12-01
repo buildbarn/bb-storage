@@ -74,6 +74,12 @@ func TestFunctionCall(t *testing.T) {
 		require.Equal(t, "foobar", result)
 	})
 
+	t.Run("Float64", func(t *testing.T) {
+		result, err := function.Call[float64, float64](1.5, 2)
+		require.NoError(t, err)
+		require.Equal(t, 3.5, result)
+	})
+
 	t.Run("WrongResultType", func(t *testing.T) {
 		_, err := function.Call[int, string](2, 3)
 		require.EqualError(t, err, "expected string, got int")
@@ -152,6 +158,12 @@ func newConfiguration(t *testing.T, json string) *pb.Function {
 	return &configuration
 }
 
+func TestFunctionMaxStepsWhileLoading(t *testing.T) {
+	_, err := starlark.NewFunction("f", "def f(x=[i for i in range(1000)]):\n  return x", 100, false)
+	testutil.RequirePrefixedStatus(t, status.Error(codes.InvalidArgument, "Failed to load script: "), err)
+	require.ErrorContains(t, err, "too many steps")
+}
+
 func TestNewFunctionFromConfiguration(t *testing.T) {
 	t.Run("PassingTestVectors", func(t *testing.T) {
 		_, err := starlark.NewFunctionFromConfiguration(newConfiguration(t, `{
@@ -225,12 +237,25 @@ func TestNewFunctionFromConfiguration(t *testing.T) {
 		testutil.RequireEqualStatus(t, status.Error(codes.FailedPrecondition, "Test vector 1: Expected output 6, got 5"), err)
 	})
 
+	t.Run("PassingTestVectorsWithFloats", func(t *testing.T) {
+		_, err := starlark.NewFunctionFromConfiguration(newConfiguration(t, `{
+			"name": "half",
+			"function": "def half(x):\n  return x / 2",
+			"testVectors": [
+				{"args": [3], "expectedOutput": 1.5},
+				{"args": [2.5], "expectedOutput": 1.25},
+				{"args": [10], "expectedOutput": 5}
+			]
+		}`))
+		require.NoError(t, err)
+	})
+
 	t.Run("UnsupportedValue", func(t *testing.T) {
 		_, err := starlark.NewFunctionFromConfiguration(newConfiguration(t, `{
 			"name": "add",
 			"function": "def add(a, b):\n  return a + b",
 			"testVectors": [
-				{"args": [1.5, 3], "expectedOutput": 4}
+				{"args": [9007199254740993, 3], "expectedOutput": 4}
 			]
 		}`))
 		testutil.RequirePrefixedStatus(t, status.Error(codes.InvalidArgument, "Test vector 0: Invalid argument 0: "), err)

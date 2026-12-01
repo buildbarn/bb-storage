@@ -60,7 +60,7 @@ func loadFileOptions(config *pb.Function) *syntax.FileOptions {
 //
 // It returns InvalidArgument if the script cannot be parsed or executed, and
 // FailedPrecondition if the script doesn't define the expected function. The
-// step limit applies to calls, not to loading the script.
+// step limit applies separately to loading the script and to each call.
 func NewFunction(
 	name string,
 	script string,
@@ -71,6 +71,7 @@ func NewFunction(
 	thread := starlark.Thread{
 		Name: fmt.Sprintf("loading-%s", name),
 	}
+	thread.SetMaxExecutionSteps(maxSteps)
 	globals, err := starlark.ExecFileOptions(
 		&syntax.FileOptions{
 			Recursion: recursion,
@@ -136,8 +137,8 @@ func (f *Function) checkTestVector(t *pb.TestVector) error {
 // It returns InvalidArgument if the script cannot be parsed or executed, or if
 // a test vector contains an unsupported value. It returns FailedPrecondition if
 // the script doesn't define the expected function, or if a test vector fails.
-// The step limit applies to calls, including those made for test vectors, but
-// not to loading the script.
+// The step limit applies separately to loading the script and to each call,
+// including those made for test vectors.
 func NewFunctionFromConfiguration(config *pb.Function) (*Function, error) {
 	function, err := NewFunction(config.Name, config.Function, config.MaxSteps, config.AllowRecursion)
 	if err != nil {

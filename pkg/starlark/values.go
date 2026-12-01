@@ -13,10 +13,10 @@ import (
 // Convertible is a type constraint for Go types that can be converted to and
 // from Starlark values.
 type Convertible interface {
-	string | int | int64 | bool |
-		[]string | []int | []int64 | []bool |
-		map[string]string | map[string]int |
-		map[string]int64 | map[string]bool
+	string | int | int64 | float64 | bool |
+		[]string | []int | []int64 | []float64 | []bool |
+		map[string]string | map[string]int | map[string]int64 |
+		map[string]float64 | map[string]bool
 }
 
 func intoValues[T Convertible](t []T) starlark.Value {
@@ -52,6 +52,8 @@ func IntoValue[T Convertible](t T) starlark.Value {
 		return starlark.MakeInt(v)
 	case int64:
 		return starlark.MakeInt64(v)
+	case float64:
+		return starlark.Float(v)
 	case bool:
 		return starlark.Bool(v)
 	case []string:
@@ -60,6 +62,8 @@ func IntoValue[T Convertible](t T) starlark.Value {
 		return intoValues(v)
 	case []int64:
 		return intoValues(v)
+	case []float64:
+		return intoValues(v)
 	case []bool:
 		return intoValues(v)
 	case map[string]string:
@@ -67,6 +71,8 @@ func IntoValue[T Convertible](t T) starlark.Value {
 	case map[string]int:
 		return intoDictValues(v)
 	case map[string]int64:
+		return intoDictValues(v)
+	case map[string]float64:
 		return intoDictValues(v)
 	case map[string]bool:
 		return intoDictValues(v)
@@ -142,6 +148,14 @@ func fromIntValue(t starlark.Value) (int, error) {
 	return int(value), nil
 }
 
+func fromFloatValue(t starlark.Value) (float64, error) {
+	value, ok := t.(starlark.Float)
+	if !ok {
+		return 0, fmt.Errorf("expected float, got %s", t.Type())
+	}
+	return float64(value), nil
+}
+
 func fromBoolValue(t starlark.Value) (bool, error) {
 	boolValue, ok := t.(starlark.Bool)
 	if !ok {
@@ -168,6 +182,9 @@ func FromValue[T Convertible](t starlark.Value) (T, error) {
 	case int64:
 		value, err := fromInt64Value(t)
 		return any(value).(T), err
+	case float64:
+		value, err := fromFloatValue(t)
+		return any(value).(T), err
 	case bool:
 		value, err := fromBoolValue(t)
 		return any(value).(T), err
@@ -180,6 +197,9 @@ func FromValue[T Convertible](t starlark.Value) (T, error) {
 	case []int64:
 		value, err := fromValues[int64](t)
 		return any(value).(T), err
+	case []float64:
+		value, err := fromValues[float64](t)
+		return any(value).(T), err
 	case []bool:
 		value, err := fromValues[bool](t)
 		return any(value).(T), err
@@ -191,6 +211,9 @@ func FromValue[T Convertible](t starlark.Value) (T, error) {
 		return any(value).(T), err
 	case map[string]int64:
 		value, err := fromValuesMap[int64](t)
+		return any(value).(T), err
+	case map[string]float64:
+		value, err := fromValuesMap[float64](t)
 		return any(value).(T), err
 	case map[string]bool:
 		value, err := fromValuesMap[bool](t)
@@ -228,6 +251,20 @@ func fromProtoStruct(value *structpb.Value_StructValue) (starlark.Value, error) 
 	return dict, nil
 }
 
+// fromProtoNumber converts a protobuf number to a Starlark int if it has no
+// fractional part, and to a Starlark float otherwise.
+func fromProtoNumber(value float64) (starlark.Value, error) {
+	// Protobuf stores numbers as float64, so integers of this magnitude
+	// may have been rounded already.
+	if math.Abs(value) >= 1<<53 {
+		return nil, fmt.Errorf("number %v is not within the range (-2^53, 2^53)", value)
+	}
+	if value != math.Trunc(value) {
+		return starlark.Float(value), nil
+	}
+	return starlark.MakeInt64(int64(value)), nil
+}
+
 func fromProtoValue(value *structpb.Value) (starlark.Value, error) {
 	switch kind := value.GetKind().(type) {
 	case *structpb.Value_NullValue:
@@ -237,10 +274,7 @@ func fromProtoValue(value *structpb.Value) (starlark.Value, error) {
 	case *structpb.Value_BoolValue:
 		return starlark.Bool(kind.BoolValue), nil
 	case *structpb.Value_NumberValue:
-		if kind.NumberValue != math.Trunc(kind.NumberValue) {
-			return nil, fmt.Errorf("number %v is not an integer", kind.NumberValue)
-		}
-		return starlark.NumberToInt(starlark.Float(kind.NumberValue))
+		return fromProtoNumber(kind.NumberValue)
 	case *structpb.Value_ListValue:
 		return fromProtoList(kind)
 	case *structpb.Value_StructValue:
