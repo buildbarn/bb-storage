@@ -9,14 +9,16 @@ import (
 	"go.starlark.net/starlark"
 )
 
-type StarlarkType interface {
+// Convertible is a type constraint for Go types that can be converted to and
+// from Starlark values.
+type Convertible interface {
 	string | int | int64 | bool |
 		[]string | []int | []int64 | []bool |
 		map[string]string | map[string]int |
 		map[string]int64 | map[string]bool
 }
 
-func intoValues[T StarlarkType](t []T) starlark.Value {
+func intoValues[T Convertible](t []T) starlark.Value {
 	result := make([]starlark.Value, len(t))
 	for i, v := range t {
 		result[i] = IntoValue(v)
@@ -24,7 +26,7 @@ func intoValues[T StarlarkType](t []T) starlark.Value {
 	return starlark.NewList(result)
 }
 
-func intoDictValues[T StarlarkType](t map[string]T) starlark.Value {
+func intoDictValues[T Convertible](t map[string]T) starlark.Value {
 	dict := starlark.NewDict(len(t))
 	// Insert keys in sorted order, as Starlark dicts preserve
 	// insertion order, while Go maps iterate in random order.
@@ -39,7 +41,9 @@ func intoDictValues[T StarlarkType](t map[string]T) starlark.Value {
 	return starlark.Value(dict)
 }
 
-func IntoValue[T StarlarkType](t T) starlark.Value {
+// IntoValue converts a Go value to a Starlark value. Slices become lists, and
+// maps become dicts with keys inserted in sorted order.
+func IntoValue[T Convertible](t T) starlark.Value {
 	switch v := any(t).(type) {
 	case string:
 		return starlark.String(v)
@@ -66,11 +70,11 @@ func IntoValue[T StarlarkType](t T) starlark.Value {
 	case map[string]bool:
 		return intoDictValues(v)
 	default:
-		return nil
+		panic(fmt.Sprintf("unexpected type %T", t))
 	}
 }
 
-func fromValues[T StarlarkType](t starlark.Value) ([]T, error) {
+func fromValues[T Convertible](t starlark.Value) ([]T, error) {
 	value, ok := t.(*starlark.List)
 	if !ok {
 		return nil, fmt.Errorf("expected list, got %s", t.Type())
@@ -86,7 +90,7 @@ func fromValues[T StarlarkType](t starlark.Value) ([]T, error) {
 	return res, nil
 }
 
-func fromValuesMap[T StarlarkType](t starlark.Value) (map[string]T, error) {
+func fromValuesMap[T Convertible](t starlark.Value) (map[string]T, error) {
 	value, ok := t.(*starlark.Dict)
 	if !ok {
 		return nil, fmt.Errorf("expected dict, got %s", t.Type())
@@ -145,7 +149,11 @@ func fromBoolValue(t starlark.Value) (bool, error) {
 	return bool(boolValue), nil
 }
 
-func FromValue[T StarlarkType](t starlark.Value) (T, error) {
+// FromValue converts a Starlark value to a Go value of type T. Slices require
+// a list, and maps require a dict with string keys. It returns an error if the
+// type doesn't match, or if an integer is out of range. Values of type int are
+// limited to the 32-bit range.
+func FromValue[T Convertible](t starlark.Value) (T, error) {
 	var empty T
 	valueType := t.Type()
 

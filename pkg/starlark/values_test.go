@@ -11,7 +11,7 @@ import (
 
 // testRoundTrip returns a subtest checking that a Go value remains
 // unchanged after converting it to a Starlark value and back.
-func testRoundTrip[T starlark.StarlarkType](want T) func(*testing.T) {
+func testRoundTrip[T starlark.Convertible](want T) func(*testing.T) {
 	return func(t *testing.T) {
 		// Report panics as failures of this subtest, so that the
 		// remaining subtests still run.
@@ -93,7 +93,7 @@ func TestValueRoundTrip(t *testing.T) {
 // testInverseRoundTrip returns a subtest checking that a Starlark value
 // remains unchanged after converting it to a Go value of type T and
 // back.
-func testInverseRoundTrip[T starlark.StarlarkType](want go_starlark.Value) func(*testing.T) {
+func testInverseRoundTrip[T starlark.Convertible](want go_starlark.Value) func(*testing.T) {
 	return func(t *testing.T) {
 		require.NotPanics(t, func() {
 			goValue, err := starlark.FromValue[T](want)

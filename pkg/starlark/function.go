@@ -10,14 +10,17 @@ import (
 	"google.golang.org/grpc/codes"
 )
 
+// Function is a Starlark function loaded from configuration, which can be
+// called with Go or Starlark values. Every call runs on a new thread, subject
+// to the configured execution step limit.
 type Function struct {
 	function *starlark.Function
 	maxSteps uint64
 }
 
-func (function *Function) newThread() *starlark.Thread {
+func (f *Function) newThread() *starlark.Thread {
 	thread := starlark.Thread{}
-	thread.SetMaxExecutionSteps(function.maxSteps)
+	thread.SetMaxExecutionSteps(f.maxSteps)
 	return &thread
 }
 
@@ -50,6 +53,13 @@ func loadFileOptions(config *pb.Function) *syntax.FileOptions {
 	}
 }
 
+// NewFunctionFromConfiguration creates a Function by executing the script in
+// the configuration. The script must define exactly one top-level binding: a
+// function whose name matches the configured name.
+//
+// It returns InvalidArgument if the script cannot be parsed or executed, and
+// FailedPrecondition if the script doesn't define the expected function. The
+// step limit applies to calls, not to loading the script.
 func NewFunctionFromConfiguration(config *pb.Function) (*Function, error) {
 	thread := starlark.Thread{
 		Name: fmt.Sprintf("loading-%s", config.Name),
@@ -87,7 +97,13 @@ func NewFunctionFromConfiguration(config *pb.Function) (*Function, error) {
 	}, nil
 }
 
-func (f *Function) Call[T, R StarlarkType](args ...T) (R, error) {
+// Call invokes the function with args converted to Starlark values, and
+// converts the result to R. It fails if execution fails, or if the result
+// cannot be converted to R.
+//
+// All arguments must have the same type T. To pass arguments of different
+// types, use IntoValue, RawCall and FromValue.
+func (f *Function) Call[T, R Convertible](args ...T) (R, error) {
 	var empty R
 	valueArgs := make([]starlark.Value, 0, len(args))
 	for _, arg := range args {
@@ -104,6 +120,9 @@ func (f *Function) Call[T, R StarlarkType](args ...T) (R, error) {
 	return goValue, nil
 }
 
+// RawCall invokes the function with the given Starlark values as positional
+// arguments, and returns its result without conversion. A configured step
+// limit of zero means no limit.
 func (f *Function) RawCall(args ...starlark.Value) (starlark.Value, error) {
 	result, err := starlark.Call(
 		f.newThread(),
