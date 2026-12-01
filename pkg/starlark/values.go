@@ -2,7 +2,9 @@ package starlark
 
 import (
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 
 	"go.starlark.net/starlark"
 )
@@ -24,8 +26,15 @@ func intoValues[T StarlarkType](t []T) starlark.Value {
 
 func intoDictValues[T StarlarkType](t map[string]T) starlark.Value {
 	dict := starlark.NewDict(len(t))
-	for k, v := range t {
-		dict.SetKey(starlark.String(k), IntoValue(v))
+	// Insert keys in sorted order, as Starlark dicts preserve
+	// insertion order, while Go maps iterate in random order.
+	// This ensures that starlark expressions like:
+	//
+	// [ k for k in d ]
+	//
+	// evaluate to the same value given the same input.
+	for _, k := range slices.Sorted(maps.Keys(t)) {
+		dict.SetKey(starlark.String(k), IntoValue(t[k]))
 	}
 	return starlark.Value(dict)
 }
