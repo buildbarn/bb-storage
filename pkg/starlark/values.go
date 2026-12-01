@@ -153,11 +153,29 @@ func FromValue[T StarlarkType](t starlark.Value) (T, error) {
 	case bool:
 		value, err := fromBoolValue(t)
 		return any(value).(T), err
-	case []string, []int, []int64, []bool:
-		value, err := fromValues[T](t)
+	case []string:
+		value, err := fromValues[string](t)
 		return any(value).(T), err
-	case map[string]string, map[string]int, map[string]int64, map[string]bool:
-		value, err := fromValuesMap[T](t)
+	case []int:
+		value, err := fromValues[int](t)
+		return any(value).(T), err
+	case []int64:
+		value, err := fromValues[int64](t)
+		return any(value).(T), err
+	case []bool:
+		value, err := fromValues[bool](t)
+		return any(value).(T), err
+	case map[string]string:
+		value, err := fromValuesMap[string](t)
+		return any(value).(T), err
+	case map[string]int:
+		value, err := fromValuesMap[int](t)
+		return any(value).(T), err
+	case map[string]int64:
+		value, err := fromValuesMap[int64](t)
+		return any(value).(T), err
+	case map[string]bool:
+		value, err := fromValuesMap[bool](t)
 		return any(value).(T), err
 	default:
 		return empty, fmt.Errorf("unexpected type %s", valueType)

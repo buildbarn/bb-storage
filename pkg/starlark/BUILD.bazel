@@ -1,4 +1,4 @@
-load("@rules_go//go:def.bzl", "go_library")
+load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "starlark",
@@ -14,5 +14,15 @@ go_library(
         "@net_starlark_go//starlark",
         "@net_starlark_go//syntax",
         "@org_golang_google_grpc//codes",
+    ],
+)
+
+go_test(
+    name = "starlark_test",
+    srcs = ["values_test.go"],
+    deps = [
+        ":starlark",
+        "@com_github_stretchr_testify//require",
+        "@net_starlark_go//starlark",
     ],
 )
