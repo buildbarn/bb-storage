@@ -23,7 +23,7 @@ type memoryMappedBlockDevice struct {
 // newMemoryMappedBlockDevice creates a BlockDevice from a file
 // descriptor referring either to a regular file or UNIX device node. To
 // speed up reads, a memory map is used.
-func newMemoryMappedBlockDevice(fd, sizeBytes int) (BlockDevice, error) {
+func newMemoryMappedBlockDevice(fd, sizeBytes int) (*memoryMappedBlockDevice, error) {
 	data, err := unix.Mmap(fd, 0, sizeBytes, syscall.PROT_READ, syscall.MAP_SHARED)
 	if err != nil {
 		return nil, util.StatusWrap(err, "Failed to memory map block device")
@@ -35,8 +35,8 @@ func newMemoryMappedBlockDevice(fd, sizeBytes int) (BlockDevice, error) {
 }
 
 func (bd *memoryMappedBlockDevice) ReadAt(p []byte, off int64) (n int, err error) {
-	// Let read actions go through the memory map to prevent system
-	// call overhead for commonly requested objects.
+	// Read directly from the memory map instead of copying through a
+	// read system call.
 	if off < 0 {
 		return 0, syscall.EINVAL
 	}

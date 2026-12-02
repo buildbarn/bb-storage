@@ -11,6 +11,22 @@ import (
 // NewBlockDeviceFromConfiguration creates a BlockDevice based on
 // parameters provided in a configuration file.
 func NewBlockDeviceFromConfiguration(configuration *pb.Configuration, mayZeroInitialize bool) (BlockDevice, int, int64, error) {
+	return newBlockDeviceFromConfiguration(configuration, mayZeroInitialize, defaultReadAhead)
+}
+
+// NewBlockDeviceFromConfigurationWithReadAhead enables read-ahead for the
+// requested byte range on raw Linux block devices.
+func NewBlockDeviceFromConfigurationWithReadAhead(configuration *pb.Configuration, mayZeroInitialize bool) (BlockDevice, int, int64, error) {
+	return newBlockDeviceFromConfiguration(configuration, mayZeroInitialize, explicitReadAhead)
+}
+
+// NewBlockDeviceFromConfigurationWithoutReadAhead disables automatic
+// read-ahead for raw Linux block devices.
+func NewBlockDeviceFromConfigurationWithoutReadAhead(configuration *pb.Configuration, mayZeroInitialize bool) (BlockDevice, int, int64, error) {
+	return newBlockDeviceFromConfiguration(configuration, mayZeroInitialize, noReadAhead)
+}
+
+func newBlockDeviceFromConfiguration(configuration *pb.Configuration, mayZeroInitialize bool, readAhead readAheadMode) (BlockDevice, int, int64, error) {
 	if configuration == nil {
 		return nil, 0, 0, status.Error(codes.InvalidArgument, "Block device configuration not specified")
 	}
@@ -21,7 +37,7 @@ func NewBlockDeviceFromConfiguration(configuration *pb.Configuration, mayZeroIni
 	switch source := configuration.Source.(type) {
 	case *pb.Configuration_DevicePath:
 		var err error
-		blockDevice, sectorSizeBytes, sectorCount, err = NewBlockDeviceFromDevice(source.DevicePath)
+		blockDevice, sectorSizeBytes, sectorCount, err = newBlockDeviceFromDevice(source.DevicePath, readAhead)
 		if err != nil {
 			return nil, 0, 0, err
 		}
