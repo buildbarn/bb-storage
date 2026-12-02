@@ -32,17 +32,3 @@ type BlockDevice interface {
 }
 
 var _ BlockDevice = (*os.File)(nil)
-
-type readAheadMode int
-
-const (
-	defaultReadAhead readAheadMode = iota
-	noReadAhead
-	explicitReadAhead
-)
-
-// NewBlockDeviceFromDevice maps the contents of a raw block device and returns
-// the device, its sector size in bytes, and the number of sectors.
-func NewBlockDeviceFromDevice(path string) (BlockDevice, int, int64, error) {
-	return newBlockDeviceFromDevice(path, defaultReadAhead)
-}

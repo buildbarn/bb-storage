@@ -35,8 +35,8 @@ func newMemoryMappedBlockDevice(fd, sizeBytes int) (*memoryMappedBlockDevice, er
 }
 
 func (bd *memoryMappedBlockDevice) ReadAt(p []byte, off int64) (n int, err error) {
-	// Read directly from the memory map instead of copying through a
-	// read system call.
+	// Let read actions go through the memory map to prevent system
+	// call overhead for commonly requested objects.
 	if off < 0 {
 		return 0, syscall.EINVAL
 	}

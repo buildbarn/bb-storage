@@ -8,6 +8,14 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+type readAheadMode int
+
+const (
+	defaultReadAhead readAheadMode = iota
+	noReadAhead
+	explicitReadAhead
+)
+
 // NewBlockDeviceFromConfiguration creates a BlockDevice based on
 // parameters provided in a configuration file.
 func NewBlockDeviceFromConfiguration(configuration *pb.Configuration, mayZeroInitialize bool) (BlockDevice, int, int64, error) {
