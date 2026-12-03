@@ -157,11 +157,14 @@ func NewFunctionFromConfiguration(config *pb.Function) (*Function, error) {
 }
 
 // Call invokes the function with args converted to Starlark values, and
-// converts the result to R. It fails if execution fails, or if the result
-// cannot be converted to R.
+// converts the result to R. Each argument is converted based on its own
+// dynamic type, so arguments may have different types. Both args and R are
+// limited to the types supported by Converter. Note that untyped integer
+// constants are passed as int, which is not supported; use int64 instead.
 //
-// All arguments must have the same type T. To pass arguments of different
-// types, use a Converter and RawCall.
+// It fails if an argument cannot be converted, if execution fails, or if
+// the result cannot be converted to R. To pass or return other values,
+// such as None, use RawCall.
 func (f *Function) Call[R any](args ...any) (R, error) {
 	var empty R
 	valueArgs := make([]starlark.Value, 0, len(args))

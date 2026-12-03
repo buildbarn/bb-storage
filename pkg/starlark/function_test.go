@@ -1,6 +1,8 @@
 package starlark_test
 
 import (
+	"math"
+	"math/big"
 	"testing"
 
 	pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/starlark"
@@ -31,123 +33,403 @@ def sum(n):
     return total
 `
 
-func TestNewFunction(t *testing.T) {
-	t.Run("Success", func(t *testing.T) {
-		_, err := starlark.NewFunction("add", addScript, 0, false)
+const identityScript = `
+def identity(x):
+    return x
+`
+
+const typeScript = `
+def type_of(x):
+    return type(x)
+`
+
+const lookupScript = `
+def lookup(d, k):
+    return d[k]
+`
+
+// newMixedList returns a list holding elements of different types.
+func newMixedList() *go_starlark.List {
+	return newList(go_starlark.MakeInt(1), go_starlark.String("a"), go_starlark.None, go_starlark.True)
+}
+
+// newMixedDict returns a dict with keys and values of different types.
+func newMixedDict() *go_starlark.Dict {
+	starlarkDict := go_starlark.NewDict(3)
+	for _, starlarkEntry := range []go_starlark.Tuple{
+		{go_starlark.String("a"), go_starlark.MakeInt(1)},
+		{go_starlark.MakeInt(2), newList(go_starlark.None)},
+		{go_starlark.Tuple{go_starlark.True, go_starlark.Float(0.5)}, go_starlark.None},
+	} {
+		// Setting a hashable key in a new dict cannot fail.
+		if err := starlarkDict.SetKey(starlarkEntry[0], starlarkEntry[1]); err != nil {
+			panic(err)
+		}
+	}
+	return starlarkDict
+}
+
+// newSet returns a set holding the provided hashable elements.
+func newSet(starlarkElements ...go_starlark.Value) *go_starlark.Set {
+	starlarkSet := go_starlark.NewSet(len(starlarkElements))
+	for _, starlarkElement := range starlarkElements {
+		if err := starlarkSet.Insert(starlarkElement); err != nil {
+			panic(err)
+		}
+	}
+	return starlarkSet
+}
+
+// requireStatus checks the error returned when creating a Function. A
+// nil wantErr means that no error is expected. If wantPrefix is set, the
+// message of wantErr only needs to be a prefix of the actual one.
+func requireStatus(t *testing.T, wantErr error, wantPrefix bool, err error) {
+	t.Helper()
+	switch {
+	case wantErr == nil:
 		require.NoError(t, err)
-	})
+	case wantPrefix:
+		testutil.RequirePrefixedStatus(t, wantErr, err)
+	default:
+		testutil.RequireEqualStatus(t, wantErr, err)
+	}
+}
 
-	t.Run("SyntaxError", func(t *testing.T) {
-		_, err := starlark.NewFunction("add", "def add(:", 0, false)
-		testutil.RequirePrefixedStatus(t, status.Error(codes.InvalidArgument, "Failed to load script: "), err)
-	})
+// newFunctionCases holds scripts passed to NewFunction().
+var newFunctionCases = []struct {
+	name            string
+	functionName    string
+	script          string
+	maxSteps        uint64
+	wantErr         error
+	wantPrefix      bool
+	wantErrContains string
+}{
+	{
+		name:         "Success",
+		functionName: "add",
+		script:       addScript,
+	},
+	{
+		name:         "SyntaxError",
+		functionName: "add",
+		script:       "def add(:",
+		wantErr:      status.Error(codes.InvalidArgument, "Failed to load script: "),
+		wantPrefix:   true,
+	},
+	{
+		name:         "WrongName",
+		functionName: "subtract",
+		script:       addScript,
+		wantErr:      status.Error(codes.FailedPrecondition, "Invalid source code: function subtract not found at the top level"),
+	},
+	{
+		name:         "NotAFunction",
+		functionName: "add",
+		script:       "add = 1",
+		wantErr:      status.Error(codes.FailedPrecondition, "Invalid source code: binding add is not a top-level function"),
+	},
+	{
+		name:         "MultipleBindings",
+		functionName: "add",
+		script:       "x = 1\n" + addScript,
+		wantErr:      status.Error(codes.FailedPrecondition, "Invalid source code: Expected a single top-level function"),
+		wantPrefix:   true,
+	},
+	{
+		name:            "MaxStepsWhileLoading",
+		functionName:    "f",
+		script:          "def f(x=[i for i in range(1000)]):\n  return x",
+		maxSteps:        100,
+		wantErr:         status.Error(codes.InvalidArgument, "Failed to load script: "),
+		wantPrefix:      true,
+		wantErrContains: "too many steps",
+	},
+}
 
-	t.Run("WrongName", func(t *testing.T) {
-		_, err := starlark.NewFunction("subtract", addScript, 0, false)
-		testutil.RequireEqualStatus(t, status.Error(codes.FailedPrecondition, "Invalid source code: function subtract not found at the top level"), err)
-	})
+func TestNewFunction(t *testing.T) {
+	for _, c := range newFunctionCases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := starlark.NewFunction(c.functionName, c.script, c.maxSteps, false)
+			requireStatus(t, c.wantErr, c.wantPrefix, err)
+			if c.wantErrContains != "" {
+				require.ErrorContains(t, err, c.wantErrContains)
+			}
+		})
+	}
+}
 
-	t.Run("NotAFunction", func(t *testing.T) {
-		_, err := starlark.NewFunction("add", "add = 1", 0, false)
-		testutil.RequireEqualStatus(t, status.Error(codes.FailedPrecondition, "Invalid source code: binding add is not a top-level function"), err)
-	})
+// call invokes Function.Call() with a fixed result type.
+type call func(f *starlark.Function, goArgs ...any) (any, error)
 
-	t.Run("MultipleBindings", func(t *testing.T) {
-		_, err := starlark.NewFunction("add", "x = 1\n"+addScript, 0, false)
-		testutil.RequirePrefixedStatus(t, status.Error(codes.FailedPrecondition, "Invalid source code: Expected a single top-level function"), err)
-	})
+// returning returns a call that converts the result to type R.
+func returning[R any]() call {
+	return func(f *starlark.Function, goArgs ...any) (any, error) {
+		return f.Call[R](goArgs...)
+	}
+}
+
+// callCases holds calls made through Function.Call(). One of goWant,
+// wantErr and wantErrContains is set.
+var callCases = []struct {
+	name         string
+	functionName string
+	script       string
+	maxSteps     uint64
+	recursion    bool
+	call         call
+	goArgs       []any
+	// repeat is the number of times the same Function is called. Zero
+	// means once.
+	repeat          int
+	goWant          any
+	wantErr         string
+	wantErrContains string
+}{
+	{
+		name:         "Int64",
+		functionName: "add",
+		script:       addScript,
+		call:         returning[int64](),
+		goArgs:       []any{int64(2), int64(3)},
+		goWant:       int64(5),
+	},
+	{
+		name:         "String",
+		functionName: "add",
+		script:       addScript,
+		call:         returning[string](),
+		goArgs:       []any{"foo", "bar"},
+		goWant:       "foobar",
+	},
+	{
+		name:         "Float64",
+		functionName: "add",
+		script:       addScript,
+		call:         returning[float64](),
+		goArgs:       []any{1.5, 2.0},
+		goWant:       3.5,
+	},
+	{
+		name:         "WrongResultType",
+		functionName: "add",
+		script:       addScript,
+		call:         returning[string](),
+		goArgs:       []any{int64(2), int64(3)},
+		wantErr:      "expected string, got int",
+	},
+	{
+		name:            "WrongArgumentCount",
+		functionName:    "add",
+		script:          addScript,
+		call:            returning[int64](),
+		goArgs:          []any{int64(2)},
+		wantErrContains: "missing 1 argument",
+	},
+	{
+		name:         "RecursionAllowed",
+		functionName: "factorial",
+		script:       factorialScript,
+		recursion:    true,
+		call:         returning[int64](),
+		goArgs:       []any{int64(5)},
+		goWant:       int64(120),
+	},
+	{
+		name:            "RecursionDisallowed",
+		functionName:    "factorial",
+		script:          factorialScript,
+		call:            returning[int64](),
+		goArgs:          []any{int64(5)},
+		wantErrContains: "called recursively",
+	},
+	{
+		name:         "WithinMaxSteps",
+		functionName: "sum",
+		script:       sumScript,
+		maxSteps:     1000,
+		call:         returning[int64](),
+		goArgs:       []any{int64(10)},
+		goWant:       int64(45),
+	},
+	{
+		name:            "MaxStepsExceeded",
+		functionName:    "sum",
+		script:          sumScript,
+		maxSteps:        1000,
+		call:            returning[int64](),
+		goArgs:          []any{int64(1000)},
+		wantErrContains: "too many steps",
+	},
+	// Steps must not accumulate across calls.
+	{
+		name:         "MaxStepsAppliesPerCall",
+		functionName: "sum",
+		script:       sumScript,
+		maxSteps:     1000,
+		call:         returning[int64](),
+		goArgs:       []any{int64(10)},
+		repeat:       100,
+		goWant:       int64(45),
+	},
 }
 
 func TestFunctionCall(t *testing.T) {
-	function, err := starlark.NewFunction("add", addScript, 0, false)
-	require.NoError(t, err)
+	for _, c := range callCases {
+		t.Run(c.name, func(t *testing.T) {
+			function, err := starlark.NewFunction(c.functionName, c.script, c.maxSteps, c.recursion)
+			require.NoError(t, err)
 
-	t.Run("Int64", func(t *testing.T) {
-		result, err := function.Call[int64](int64(2), int64(3))
-		require.NoError(t, err)
-		require.Equal(t, int64(5), result)
-	})
+			for range max(c.repeat, 1) {
+				goResult, err := c.call(function, c.goArgs...)
+				switch {
+				case c.wantErr != "":
+					require.EqualError(t, err, c.wantErr)
+				case c.wantErrContains != "":
+					require.ErrorContains(t, err, c.wantErrContains)
+				default:
+					require.NoError(t, err)
+					require.Equal(t, c.goWant, goResult)
+				}
+			}
+		})
+	}
+}
 
-	t.Run("String", func(t *testing.T) {
-		result, err := function.Call[string]("foo", "bar")
-		require.NoError(t, err)
-		require.Equal(t, "foobar", result)
-	})
-
-	t.Run("Float64", func(t *testing.T) {
-		result, err := function.Call[float64](1.5, 2.0)
-		require.NoError(t, err)
-		require.Equal(t, 3.5, result)
-	})
-
-	t.Run("WrongResultType", func(t *testing.T) {
-		_, err := function.Call[string](int64(2), int64(3))
-		require.EqualError(t, err, "expected string, got int")
-	})
-
-	t.Run("WrongArgumentCount", func(t *testing.T) {
-		_, err := function.Call[int64](int64(2))
-		require.ErrorContains(t, err, "missing 1 argument")
-	})
+// rawCallCases holds calls made through RawCall(), including ones with
+// values that a Converter cannot construct. Either starlarkWant or
+// wantErrContains is set.
+var rawCallCases = []struct {
+	name            string
+	functionName    string
+	script          string
+	starlarkArgs    []go_starlark.Value
+	starlarkWant    go_starlark.Value
+	wantErrContains string
+}{
+	{
+		name:         "Success",
+		functionName: "add", script: addScript,
+		starlarkArgs: []go_starlark.Value{go_starlark.MakeInt(2), go_starlark.MakeInt(3)},
+		starlarkWant: go_starlark.MakeInt(5),
+	},
+	{
+		name:         "EvaluationError",
+		functionName: "add", script: addScript,
+		starlarkArgs:    []go_starlark.Value{go_starlark.MakeInt(2), go_starlark.String("3")},
+		wantErrContains: "unknown binary op: int + string",
+	},
+	{
+		name:         "None",
+		functionName: "identity", script: identityScript,
+		starlarkArgs: []go_starlark.Value{go_starlark.None},
+		starlarkWant: go_starlark.None,
+	},
+	{
+		name:         "NoneType",
+		functionName: "type_of", script: typeScript,
+		starlarkArgs: []go_starlark.Value{go_starlark.None},
+		starlarkWant: go_starlark.String("NoneType"),
+	},
+	{
+		name:         "NoneOperand",
+		functionName: "add", script: addScript,
+		starlarkArgs:    []go_starlark.Value{go_starlark.None, go_starlark.MakeInt(1)},
+		wantErrContains: "unknown binary op: NoneType + int",
+	},
+	{
+		name:         "MixedList",
+		functionName: "identity", script: identityScript,
+		starlarkArgs: []go_starlark.Value{newMixedList()},
+		starlarkWant: newMixedList(),
+	},
+	{
+		name:         "MixedListConcatenation",
+		functionName: "add", script: addScript,
+		starlarkArgs: []go_starlark.Value{newList(go_starlark.MakeInt(1)), newList(go_starlark.String("a"), go_starlark.None)},
+		starlarkWant: newList(go_starlark.MakeInt(1), go_starlark.String("a"), go_starlark.None),
+	},
+	{
+		name:         "MixedDict",
+		functionName: "identity", script: identityScript,
+		starlarkArgs: []go_starlark.Value{newMixedDict()},
+		starlarkWant: newMixedDict(),
+	},
+	{
+		name:         "MixedDictTupleKey",
+		functionName: "lookup", script: lookupScript,
+		starlarkArgs: []go_starlark.Value{newMixedDict(), go_starlark.Tuple{go_starlark.True, go_starlark.Float(0.5)}},
+		starlarkWant: go_starlark.None,
+	},
+	{
+		name:         "MixedDictIntKey",
+		functionName: "lookup", script: lookupScript,
+		starlarkArgs: []go_starlark.Value{newMixedDict(), go_starlark.MakeInt(2)},
+		starlarkWant: newList(go_starlark.None),
+	},
+	{
+		name:         "MixedDictMissingKey",
+		functionName: "lookup", script: lookupScript,
+		starlarkArgs:    []go_starlark.Value{newMixedDict(), go_starlark.String("b")},
+		wantErrContains: "not in dict",
+	},
+	{
+		name:         "EmptyTuple",
+		functionName: "identity", script: identityScript,
+		starlarkArgs: []go_starlark.Value{go_starlark.Tuple{}},
+		starlarkWant: go_starlark.Tuple{},
+	},
+	{
+		name:         "TupleConcatenation",
+		functionName: "add", script: addScript,
+		starlarkArgs: []go_starlark.Value{go_starlark.Tuple{go_starlark.MakeInt(1)}, go_starlark.Tuple{go_starlark.None}},
+		starlarkWant: go_starlark.Tuple{go_starlark.MakeInt(1), go_starlark.None},
+	},
+	{
+		name:         "Set",
+		functionName: "identity", script: identityScript,
+		starlarkArgs: []go_starlark.Value{newSet(go_starlark.MakeInt(1), go_starlark.String("a"))},
+		starlarkWant: newSet(go_starlark.MakeInt(1), go_starlark.String("a")),
+	},
+	{
+		name:         "SetType",
+		functionName: "type_of", script: typeScript,
+		starlarkArgs: []go_starlark.Value{newSet()},
+		starlarkWant: go_starlark.String("set"),
+	},
+	{
+		name:         "IntBeyondInt64",
+		functionName: "add", script: addScript,
+		starlarkArgs: []go_starlark.Value{go_starlark.MakeUint64(math.MaxUint64), go_starlark.MakeInt(1)},
+		starlarkWant: go_starlark.MakeBigInt(new(big.Int).Lsh(big.NewInt(1), 64)),
+	},
+	{
+		name:         "BytesConcatenation",
+		functionName: "add", script: addScript,
+		starlarkArgs: []go_starlark.Value{go_starlark.Bytes("a"), go_starlark.Bytes("b")},
+		starlarkWant: go_starlark.Bytes("ab"),
+	},
 }
 
 func TestFunctionRawCall(t *testing.T) {
-	function, err := starlark.NewFunction("add", addScript, 0, false)
-	require.NoError(t, err)
-
-	t.Run("Success", func(t *testing.T) {
-		result, err := function.RawCall(go_starlark.MakeInt(2), go_starlark.MakeInt(3))
-		require.NoError(t, err)
-		require.Equal(t, go_starlark.MakeInt(5), result)
-	})
-
-	t.Run("EvaluationError", func(t *testing.T) {
-		_, err := function.RawCall(go_starlark.MakeInt(2), go_starlark.String("3"))
-		require.ErrorContains(t, err, "unknown binary op: int + string")
-	})
-}
-
-func TestFunctionRecursion(t *testing.T) {
-	t.Run("Allowed", func(t *testing.T) {
-		function, err := starlark.NewFunction("factorial", factorialScript, 0, true)
-		require.NoError(t, err)
-
-		result, err := function.Call[int64](int64(5))
-		require.NoError(t, err)
-		require.Equal(t, int64(120), result)
-	})
-
-	t.Run("Disallowed", func(t *testing.T) {
-		function, err := starlark.NewFunction("factorial", factorialScript, 0, false)
-		require.NoError(t, err)
-
-		_, err = function.Call[int64](int64(5))
-		require.ErrorContains(t, err, "called recursively")
-	})
-}
-
-func TestFunctionMaxSteps(t *testing.T) {
-	function, err := starlark.NewFunction("sum", sumScript, 1000, false)
-	require.NoError(t, err)
-
-	t.Run("WithinLimit", func(t *testing.T) {
-		result, err := function.Call[int64](int64(10))
-		require.NoError(t, err)
-		require.Equal(t, int64(45), result)
-	})
-
-	t.Run("LimitExceeded", func(t *testing.T) {
-		_, err := function.Call[int64](int64(1000))
-		require.ErrorContains(t, err, "too many steps")
-	})
-
-	t.Run("LimitAppliesPerCall", func(t *testing.T) {
-		// Steps must not accumulate across calls.
-		for i := 0; i < 100; i++ {
-			_, err := function.Call[int64](int64(10))
+	for _, c := range rawCallCases {
+		t.Run(c.name, func(t *testing.T) {
+			function, err := starlark.NewFunction(c.functionName, c.script, 0, false)
 			require.NoError(t, err)
-		}
-	})
+
+			starlarkResult, err := function.RawCall(c.starlarkArgs...)
+			if c.wantErrContains != "" {
+				require.ErrorContains(t, err, c.wantErrContains)
+				return
+			}
+			require.NoError(t, err)
+			equal, err := go_starlark.Equal(c.starlarkWant, starlarkResult)
+			require.NoError(t, err)
+			require.True(t, equal, "Expected %s, got %s", c.starlarkWant, starlarkResult)
+			require.Equal(t, c.starlarkWant.Type(), starlarkResult.Type())
+			require.Equal(t, c.starlarkWant.String(), starlarkResult.String())
+		})
+	}
 }
 
 // newConfiguration parses a Function configuration in JSON form.
@@ -158,106 +440,115 @@ func newConfiguration(t *testing.T, json string) *pb.Function {
 	return &configuration
 }
 
-func TestFunctionMaxStepsWhileLoading(t *testing.T) {
-	_, err := starlark.NewFunction("f", "def f(x=[i for i in range(1000)]):\n  return x", 100, false)
-	testutil.RequirePrefixedStatus(t, status.Error(codes.InvalidArgument, "Failed to load script: "), err)
-	require.ErrorContains(t, err, "too many steps")
+// configurationCases holds configurations passed to
+// NewFunctionFromConfiguration().
+var configurationCases = []struct {
+	name       string
+	json       string
+	wantErr    error
+	wantPrefix bool
+}{
+	{
+		name: "PassingTestVectors",
+		json: `{
+		"name": "add",
+		"function": "def add(a, b):\n  return a + b",
+		"testVectors": [
+			{"args": [2, 3], "expectedOutput": 5},
+			{"args": ["foo", "bar"], "expectedOutput": "foobar"},
+			{"args": [[1], [2, 3]], "expectedOutput": [1, 2, 3]}
+		]
+	}`,
+	},
+	{
+		name: "PassingTestVectorsWithContainersAndBooleans",
+		json: `{
+		"name": "lookup",
+		"function": "def lookup(d, k):\n  return d[k]",
+		"testVectors": [
+			{"args": [{"a": true, "b": false}, "a"], "expectedOutput": true},
+			{"args": [{"a": {"b": [1]}}, "a"], "expectedOutput": {"b": [1]}}
+		]
+	}`,
+	},
+	{
+		name: "PassingTestVectorsWithNone",
+		json: `{
+		"name": "identity",
+		"function": "def identity(x):\n  return x",
+		"testVectors": [
+			{"args": [null], "expectedOutput": null},
+			{"args": [[null, 1]], "expectedOutput": [null, 1]},
+			{"args": [{"a": null}], "expectedOutput": {"a": null}}
+		]
+	}`,
+	},
+	{
+		name: "FailingTestVectorWithNone",
+		json: `{
+		"name": "identity",
+		"function": "def identity(x):\n  return x",
+		"testVectors": [
+			{"args": [0], "expectedOutput": null}
+		]
+	}`,
+		wantErr: status.Error(codes.FailedPrecondition, "Test vector 0: Expected output None, got 0"),
+	},
+	{
+		name: "MissingExpectedOutput",
+		json: `{
+		"name": "identity",
+		"function": "def identity(x):\n  return x",
+		"testVectors": [
+			{"args": [null]}
+		]
+	}`,
+		wantErr:    status.Error(codes.InvalidArgument, "Test vector 0: Invalid expected output: "),
+		wantPrefix: true,
+	},
+	{
+		name: "FailingTestVector",
+		json: `{
+		"name": "add",
+		"function": "def add(a, b):\n  return a + b",
+		"testVectors": [
+			{"args": [2, 3], "expectedOutput": 5},
+			{"args": [2, 3], "expectedOutput": 6}
+		]
+	}`,
+		wantErr: status.Error(codes.FailedPrecondition, "Test vector 1: Expected output 6, got 5"),
+	},
+	{
+		name: "PassingTestVectorsWithFloats",
+		json: `{
+		"name": "half",
+		"function": "def half(x):\n  return x / 2",
+		"testVectors": [
+			{"args": [3], "expectedOutput": 1.5},
+			{"args": [2.5], "expectedOutput": 1.25},
+			{"args": [10], "expectedOutput": 5}
+		]
+	}`,
+	},
+	{
+		name: "UnsupportedValue",
+		json: `{
+		"name": "add",
+		"function": "def add(a, b):\n  return a + b",
+		"testVectors": [
+			{"args": [9007199254740993, 3], "expectedOutput": 4}
+		]
+	}`,
+		wantErr:    status.Error(codes.InvalidArgument, "Test vector 0: Invalid argument 0: "),
+		wantPrefix: true,
+	},
 }
 
 func TestNewFunctionFromConfiguration(t *testing.T) {
-	t.Run("PassingTestVectors", func(t *testing.T) {
-		_, err := starlark.NewFunctionFromConfiguration(newConfiguration(t, `{
-			"name": "add",
-			"function": "def add(a, b):\n  return a + b",
-			"testVectors": [
-				{"args": [2, 3], "expectedOutput": 5},
-				{"args": ["foo", "bar"], "expectedOutput": "foobar"},
-				{"args": [[1], [2, 3]], "expectedOutput": [1, 2, 3]}
-			]
-		}`))
-		require.NoError(t, err)
-	})
-
-	t.Run("PassingTestVectorsWithContainersAndBooleans", func(t *testing.T) {
-		_, err := starlark.NewFunctionFromConfiguration(newConfiguration(t, `{
-			"name": "lookup",
-			"function": "def lookup(d, k):\n  return d[k]",
-			"testVectors": [
-				{"args": [{"a": true, "b": false}, "a"], "expectedOutput": true},
-				{"args": [{"a": {"b": [1]}}, "a"], "expectedOutput": {"b": [1]}}
-			]
-		}`))
-		require.NoError(t, err)
-	})
-
-	t.Run("PassingTestVectorsWithNone", func(t *testing.T) {
-		_, err := starlark.NewFunctionFromConfiguration(newConfiguration(t, `{
-			"name": "identity",
-			"function": "def identity(x):\n  return x",
-			"testVectors": [
-				{"args": [null], "expectedOutput": null},
-				{"args": [[null, 1]], "expectedOutput": [null, 1]},
-				{"args": [{"a": null}], "expectedOutput": {"a": null}}
-			]
-		}`))
-		require.NoError(t, err)
-	})
-
-	t.Run("FailingTestVectorWithNone", func(t *testing.T) {
-		_, err := starlark.NewFunctionFromConfiguration(newConfiguration(t, `{
-			"name": "identity",
-			"function": "def identity(x):\n  return x",
-			"testVectors": [
-				{"args": [0], "expectedOutput": null}
-			]
-		}`))
-		testutil.RequireEqualStatus(t, status.Error(codes.FailedPrecondition, "Test vector 0: Expected output None, got 0"), err)
-	})
-
-	t.Run("MissingExpectedOutput", func(t *testing.T) {
-		_, err := starlark.NewFunctionFromConfiguration(newConfiguration(t, `{
-			"name": "identity",
-			"function": "def identity(x):\n  return x",
-			"testVectors": [
-				{"args": [null]}
-			]
-		}`))
-		testutil.RequirePrefixedStatus(t, status.Error(codes.InvalidArgument, "Test vector 0: Invalid expected output: "), err)
-	})
-
-	t.Run("FailingTestVector", func(t *testing.T) {
-		_, err := starlark.NewFunctionFromConfiguration(newConfiguration(t, `{
-			"name": "add",
-			"function": "def add(a, b):\n  return a + b",
-			"testVectors": [
-				{"args": [2, 3], "expectedOutput": 5},
-				{"args": [2, 3], "expectedOutput": 6}
-			]
-		}`))
-		testutil.RequireEqualStatus(t, status.Error(codes.FailedPrecondition, "Test vector 1: Expected output 6, got 5"), err)
-	})
-
-	t.Run("PassingTestVectorsWithFloats", func(t *testing.T) {
-		_, err := starlark.NewFunctionFromConfiguration(newConfiguration(t, `{
-			"name": "half",
-			"function": "def half(x):\n  return x / 2",
-			"testVectors": [
-				{"args": [3], "expectedOutput": 1.5},
-				{"args": [2.5], "expectedOutput": 1.25},
-				{"args": [10], "expectedOutput": 5}
-			]
-		}`))
-		require.NoError(t, err)
-	})
-
-	t.Run("UnsupportedValue", func(t *testing.T) {
-		_, err := starlark.NewFunctionFromConfiguration(newConfiguration(t, `{
-			"name": "add",
-			"function": "def add(a, b):\n  return a + b",
-			"testVectors": [
-				{"args": [9007199254740993, 3], "expectedOutput": 4}
-			]
-		}`))
-		testutil.RequirePrefixedStatus(t, status.Error(codes.InvalidArgument, "Test vector 0: Invalid argument 0: "), err)
-	})
+	for _, c := range configurationCases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := starlark.NewFunctionFromConfiguration(newConfiguration(t, c.json))
+			requireStatus(t, c.wantErr, c.wantPrefix, err)
+		})
+	}
 }
