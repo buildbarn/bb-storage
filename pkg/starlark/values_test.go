@@ -2,7 +2,9 @@ package starlark_test
 
 import (
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/buildbarn/bb-storage/pkg/starlark"
@@ -135,12 +137,13 @@ func newList(elements ...go_starlark.Value) *go_starlark.List {
 	return go_starlark.NewList(elements)
 }
 
-// newDict returns a Starlark dict holding the provided entries.
+// newDict returns a Starlark dict holding the provided entries, inserted
+// in sorted key order.
 func newDict(t *testing.T, entries map[string]go_starlark.Value) *go_starlark.Dict {
 	t.Helper()
 	dict := go_starlark.NewDict(len(entries))
-	for k, v := range entries {
-		require.NoError(t, dict.SetKey(go_starlark.String(k), v))
+	for _, k := range slices.Sorted(maps.Keys(entries)) {
+		require.NoError(t, dict.SetKey(go_starlark.String(k), entries[k]))
 	}
 	return dict
 }
@@ -237,6 +240,90 @@ func TestValueInverseRoundTrip(t *testing.T) {
 			"b": no,
 		})))
 	})
+}
+
+// testEquivalent returns a subtest checking that a Go value and a
+// Starlark value that are known to be equal are converted into each
+// other.
+func testEquivalent[T any](goValue T, starlarkValue go_starlark.Value) func(*testing.T) {
+	return func(t *testing.T) {
+		t.Run("IntoValue", func(t *testing.T) {
+			got, err := converter.IntoValue(goValue)
+			require.NoError(t, err)
+			equal, err := go_starlark.Equal(starlarkValue, got)
+			require.NoError(t, err)
+			require.True(t, equal, "Expected %s, got %s", starlarkValue, got)
+			// Starlark considers 5 and 5.0 to be equal, so also
+			// compare the representations.
+			require.Equal(t, starlarkValue.String(), got.String())
+		})
+		t.Run("FromValue", func(t *testing.T) {
+			got, err := converter.FromValue[T](starlarkValue)
+			require.NoError(t, err)
+			require.Equal(t, goValue, got)
+		})
+	}
+}
+
+func TestValueEquivalence(t *testing.T) {
+	var (
+		a    = go_starlark.String("a")
+		b    = go_starlark.String("b")
+		one  = go_starlark.MakeInt(1)
+		two  = go_starlark.MakeInt(2)
+		half = go_starlark.Float(0.5)
+		five = go_starlark.Float(5)
+		yes  = go_starlark.True
+		no   = go_starlark.False
+	)
+	dict := func(entries map[string]go_starlark.Value) *go_starlark.Dict {
+		return newDict(t, entries)
+	}
+
+	t.Run("String", testEquivalent("a", a))
+	t.Run("Int64", testEquivalent(int64(1), one))
+	t.Run("Int64Min", testEquivalent(int64(math.MinInt64), go_starlark.MakeInt64(math.MinInt64)))
+	t.Run("Float64", testEquivalent(0.5, half))
+	t.Run("WholeFloat64", testEquivalent(5.0, five))
+	t.Run("Bool", testEquivalent(true, yes))
+
+	t.Run("StringSlice", testEquivalent([]string{"a", "b"}, newList(a, b)))
+	t.Run("Int64Slice", testEquivalent([]int64{1, 2}, newList(one, two)))
+	t.Run("Float64Slice", testEquivalent([]float64{0.5, 5}, newList(half, five)))
+	t.Run("BoolSlice", testEquivalent([]bool{true, false}, newList(yes, no)))
+	t.Run("EmptySlice", testEquivalent([]int64{}, newList()))
+
+	t.Run("StringMap", testEquivalent(
+		map[string]string{"x": "a", "y": "b"},
+		dict(map[string]go_starlark.Value{"x": a, "y": b})))
+	t.Run("Int64Map", testEquivalent(
+		map[string]int64{"x": 1, "y": 2},
+		dict(map[string]go_starlark.Value{"x": one, "y": two})))
+	t.Run("Float64Map", testEquivalent(
+		map[string]float64{"x": 0.5, "y": 5},
+		dict(map[string]go_starlark.Value{"x": half, "y": five})))
+	t.Run("BoolMap", testEquivalent(
+		map[string]bool{"x": true, "y": false},
+		dict(map[string]go_starlark.Value{"x": yes, "y": no})))
+	t.Run("EmptyMap", testEquivalent(map[string]int64{}, dict(nil)))
+
+	t.Run("SliceOfSlices", testEquivalent(
+		[][]int64{{1}, {}, {1, 2}},
+		newList(newList(one), newList(), newList(one, two))))
+	t.Run("SliceOfMaps", testEquivalent(
+		[]map[string]bool{{"x": true}, {}},
+		newList(dict(map[string]go_starlark.Value{"x": yes}), dict(nil))))
+	t.Run("MapOfSlices", testEquivalent(
+		map[string][]float64{"x": {5}, "y": {}},
+		dict(map[string]go_starlark.Value{"x": newList(five), "y": newList()})))
+	t.Run("MapOfMaps", testEquivalent(
+		map[string]map[string]string{"x": {"y": "a"}},
+		dict(map[string]go_starlark.Value{
+			"x": dict(map[string]go_starlark.Value{"y": a}),
+		})))
+	t.Run("Depth3", testEquivalent(
+		[]map[string][]int64{{"x": {1, 2}}},
+		newList(dict(map[string]go_starlark.Value{"x": newList(one, two)}))))
 }
 
 func TestIntoValueOutput(t *testing.T) {
