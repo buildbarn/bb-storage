@@ -99,6 +99,11 @@ var valueCases = []valueCase{
 	pair("Bool/True", true, starlarkYes),
 	pair("Bool/False", false, starlarkNo),
 
+	pair("Int/Zero", 0, starlarkZero),
+	pair("Int/Negative", -10, starlarkNegative),
+	pair("Int/Min32", math.MinInt32, go_starlark.MakeInt(math.MinInt32)),
+	pair("Int/Max32", math.MaxInt32, go_starlark.MakeInt(math.MaxInt32)),
+
 	// Slices of base types.
 	pair("StringSlice/Empty", []string{}, newList()),
 	pair("StringSlice/NonEmpty", []string{"hello", ""}, newList(starlarkHello, starlarkEmpty)),
@@ -108,6 +113,9 @@ var valueCases = []valueCase{
 	pair("Float64Slice/NonEmpty", []float64{0.5, 5}, newList(starlarkHalf, starlarkFive)),
 	pair("BoolSlice/Empty", []bool{}, newList()),
 	pair("BoolSlice/NonEmpty", []bool{true, false, true}, newList(starlarkYes, starlarkNo, starlarkYes)),
+
+	pair("IntSlice/Empty", []int{}, newList()),
+	pair("IntSlice/NonEmpty", []int{1, 2}, newList(starlarkOne, starlarkTwo)),
 
 	// Maps of base types.
 	pair("StringMap/Empty", map[string]string{}, newDict(nil)),
@@ -127,7 +135,15 @@ var valueCases = []valueCase{
 		map[string]bool{"a": true, "b": false},
 		newDict(entries{"a": starlarkYes, "b": starlarkNo})),
 
+	pair("IntMap/Empty", map[string]int{}, newDict(nil)),
+	pair("IntMap/NonEmpty",
+		map[string]int{"a": 1, "b": 2},
+		newDict(entries{"a": starlarkOne, "b": starlarkTwo})),
+
 	// Deeper nesting.
+	pair("NestedInt",
+		[]map[string][]int{{"a": {1, 2}}},
+		newList(newDict(entries{"a": newList(starlarkOne, starlarkTwo)}))),
 	pair("SliceOfSlices",
 		[][]int64{{1}, {}, {1, 2}},
 		newList(newList(starlarkOne), newList(), newList(starlarkOne, starlarkTwo))),
@@ -234,8 +250,8 @@ var intoValueErrorCases = []struct {
 	wantErr string
 }{
 	{"Nil", nil, "unsupported value nil"},
-	{"Int", 1, "unsupported type int"},
-	{"IntSlice", []int{1}, "unsupported type int"},
+	{"Int32", int32(1), "unsupported type int32"},
+	{"Int32Slice", []int32{1}, "unsupported type int32"},
 	{"NonStringKey", map[int]string{}, "unsupported type map[int]string"},
 	{"InterfaceSlice", []any{}, "unsupported type interface {}"},
 	{"NamedType", named("x"), "unsupported type starlark_test.named"},
@@ -272,7 +288,11 @@ var fromValueErrorCases = []struct {
 	{"NotAList", as[[][]int64](), newList(starlarkOne), "expected list, got int"},
 	{"NotADict", as[map[string][]int64](), newList(), "expected dict, got list"},
 	{"NonStringKey", as[map[string]int64](), newIntKeyDict(), "expected string key, got int"},
-	{"UnsupportedInt", as[int](), starlarkOne, "unsupported type int"},
+	{"UnsupportedInt32", as[int32](), starlarkOne, "unsupported type int32"},
+	{"IntAboveRange", as[int](), go_starlark.MakeInt64(math.MaxInt32 + 1), "Int value is out of int range"},
+	{"IntBelowRange", as[int](), go_starlark.MakeInt64(math.MinInt32 - 1), "Int value is out of int range"},
+	{"IntSliceOutOfRange", as[[]int](), newList(starlarkMaxInt64), "Int value is out of int range"},
+	{"NestedIntOutOfRange", as[[][]int](), newList(newList(starlarkMaxInt64)), "Int value is out of int range"},
 	{"UnsupportedKey", as[[]map[int]string](), newList(), "unsupported type map[int]string"},
 	{"UnsupportedElement", as[[]any](), newList(), "unsupported type interface {}"},
 	{"UnsupportedNamedType", as[[]named](), newList(), "unsupported type starlark_test.named"},

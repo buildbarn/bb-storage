@@ -160,7 +160,8 @@ func NewFunctionFromConfiguration(config *pb.Function) (*Function, error) {
 // converts the result to R. Each argument is converted based on its own
 // dynamic type, so arguments may have different types. Both args and R are
 // limited to the types supported by Converter. Note that untyped integer
-// constants are passed as int, which is not supported; use int64 instead.
+// constants are passed as int. As a result type, int is limited to the
+// 32-bit range; use int64 for larger values.
 //
 // It fails if an argument cannot be converted, if execution fails, or if
 // the result cannot be converted to R. To pass or return other values,

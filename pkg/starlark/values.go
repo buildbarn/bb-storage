@@ -3,6 +3,7 @@ package starlark
 import (
 	"fmt"
 	"maps"
+	"math"
 	"reflect"
 	"slices"
 	"sync"
@@ -13,7 +14,7 @@ import (
 // scalar is a type constraint for the base types that can be converted
 // to and from Starlark values.
 type scalar interface {
-	string | int64 | float64 | bool
+	string | int | int64 | float64 | bool
 }
 
 // valueCodec converts between Go values and Starlark values for one
@@ -32,13 +33,13 @@ type codecResult struct {
 var stringType = reflect.TypeFor[string]()
 
 // Converter converts between Go values and Starlark values. It accepts
-// string, int64, float64 and bool, nested arbitrarily in []T and
+// string, int, int64, float64 and bool, nested arbitrarily in []T and
 // map[string]T. It is safe for concurrent use, and must be created using
 // NewConverter().
 //
-// The types in Convertible are converted without using reflection. As Go
-// cannot express deeper nesting as a type constraint, other types are
-// only checked at runtime. For these a conversion function is built once
+// Base types, and slices and maps of them, are converted without using
+// reflection. As Go cannot express deeper nesting as a type constraint,
+// other types are only checked at runtime. For these a conversion function is built once
 // per Go type and cached.
 type Converter struct {
 	codecCache sync.Map // reflect.Type -> codecResult
@@ -49,6 +50,7 @@ type Converter struct {
 func NewConverter() *Converter {
 	c := &Converter{}
 	c.addLeafCodecs[string]()
+	c.addLeafCodecs[int]()
 	c.addLeafCodecs[int64]()
 	c.addLeafCodecs[float64]()
 	c.addLeafCodecs[bool]()
@@ -63,6 +65,8 @@ func (c *Converter) IntoValue(t any) (starlark.Value, error) {
 	switch v := t.(type) {
 	case string:
 		return starlark.String(v), nil
+	case int:
+		return starlark.MakeInt(v), nil
 	case int64:
 		return starlark.MakeInt64(v), nil
 	case float64:
@@ -71,6 +75,8 @@ func (c *Converter) IntoValue(t any) (starlark.Value, error) {
 		return starlark.Bool(v), nil
 	case []string:
 		return intoList(v), nil
+	case []int:
+		return intoList(v), nil
 	case []int64:
 		return intoList(v), nil
 	case []float64:
@@ -78,6 +84,8 @@ func (c *Converter) IntoValue(t any) (starlark.Value, error) {
 	case []bool:
 		return intoList(v), nil
 	case map[string]string:
+		return intoDict(v), nil
+	case map[string]int:
 		return intoDict(v), nil
 	case map[string]int64:
 		return intoDict(v), nil
@@ -98,13 +106,16 @@ func (c *Converter) IntoValue(t any) (starlark.Value, error) {
 // FromValue converts a Starlark value to a Go value of type T. Slices
 // require a list, and maps require a dict with string keys. It returns
 // an error if T is not supported, if the value doesn't match it, or if
-// an integer is outside the int64 range.
+// an integer is out of range. Values of type int are limited to the
+// 32-bit range, and values of type int64 to the 64-bit range.
 func (c *Converter) FromValue[T any](t starlark.Value) (T, error) {
 	var result T
 	var err error
 	switch p := any(&result).(type) {
 	case *string:
 		*p, err = fromStringValue(t)
+	case *int:
+		*p, err = fromIntValue(t)
 	case *int64:
 		*p, err = fromInt64Value(t)
 	case *float64:
@@ -113,6 +124,8 @@ func (c *Converter) FromValue[T any](t starlark.Value) (T, error) {
 		*p, err = fromBoolValue(t)
 	case *[]string:
 		*p, err = fromList[string](t)
+	case *[]int:
+		*p, err = fromList[int](t)
 	case *[]int64:
 		*p, err = fromList[int64](t)
 	case *[]float64:
@@ -121,6 +134,8 @@ func (c *Converter) FromValue[T any](t starlark.Value) (T, error) {
 		*p, err = fromList[bool](t)
 	case *map[string]string:
 		*p, err = fromDict[string](t)
+	case *map[string]int:
+		*p, err = fromDict[int](t)
 	case *map[string]int64:
 		*p, err = fromDict[int64](t)
 	case *map[string]float64:
@@ -265,6 +280,8 @@ func intoScalar[T scalar](t T) starlark.Value {
 	switch v := any(t).(type) {
 	case string:
 		return starlark.String(v)
+	case int:
+		return starlark.MakeInt(v)
 	case int64:
 		return starlark.MakeInt64(v)
 	case float64:
@@ -304,6 +321,8 @@ func fromScalar[T scalar](t starlark.Value) (result T, err error) {
 	switch p := any(&result).(type) {
 	case *string:
 		*p, err = fromStringValue(t)
+	case *int:
+		*p, err = fromIntValue(t)
 	case *int64:
 		*p, err = fromInt64Value(t)
 	case *float64:
@@ -368,6 +387,17 @@ func fromInt64Value(t starlark.Value) (int64, error) {
 		return 0, fmt.Errorf("Int value is out of int64 range")
 	}
 	return value, nil
+}
+
+func fromIntValue(t starlark.Value) (int, error) {
+	value, err := fromInt64Value(t)
+	if err != nil {
+		return 0, err
+	}
+	if value < math.MinInt32 || value > math.MaxInt32 {
+		return 0, fmt.Errorf("Int value is out of int range")
+	}
+	return int(value), nil
 }
 
 func fromFloatValue(t starlark.Value) (float64, error) {
