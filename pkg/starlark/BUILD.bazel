@@ -10,6 +10,8 @@ go_library(
     importpath = "github.com/buildbarn/bb-storage/pkg/starlark",
     visibility = ["//visibility:public"],
     deps = [
+        "//pkg/clock",
+        "//pkg/program",
         "//pkg/proto/configuration/starlark",
         "//pkg/util",
         "@net_starlark_go//starlark",

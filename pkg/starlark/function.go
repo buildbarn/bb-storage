@@ -1,8 +1,16 @@
 package starlark
 
 import (
+	"context"
 	"fmt"
+	"hash/fnv"
+	"log"
+	"os"
+	"sync/atomic"
+	"time"
 
+	"github.com/buildbarn/bb-storage/pkg/clock"
+	"github.com/buildbarn/bb-storage/pkg/program"
 	pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/starlark"
 	"github.com/buildbarn/bb-storage/pkg/util"
 	"go.starlark.net/starlark"
@@ -11,13 +19,29 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+// FunctionDefinition is a wrapper around a Starlark function that includes a
+// simple hash of the function's source code.
+type FunctionDefinition struct {
+	code *starlark.Function
+	hash uint32
+}
+
 // Function is a Starlark function. It can be called with Go or Starlark values.
 // Every call runs on a new thread, subject to the configured execution step
 // limit.
 type Function struct {
-	function  *starlark.Function
-	maxSteps  uint64
-	converter *Converter
+	function    atomic.Pointer[FunctionDefinition]
+	maxSteps    uint64
+	recursion   bool
+	converter   *Converter
+	testVectors []TestVector
+}
+
+func (f *Function) GetFunction() *starlark.Function {
+	if function := f.function.Load(); function != nil {
+		return function.code
+	}
+	return nil
 }
 
 func (f *Function) newThread() *starlark.Thread {
@@ -49,6 +73,56 @@ func extractFunction(
 	return function, nil
 }
 
+func hashCode(script string) uint32 {
+	h := fnv.New32a()
+	h.Write([]byte(script))
+	return h.Sum32()
+}
+
+func (f *Function) loadFunction(name, code string) error {
+	oldFunction := f.function.Load()
+	codeHash := hashCode(code)
+	if oldFunction != nil && codeHash == f.function.Load().hash {
+		// No need to reload, this is the same code or a new Function.
+		return nil
+	}
+
+	thread := starlark.Thread{
+		Name: fmt.Sprintf("loading-%s", name),
+	}
+	thread.SetMaxExecutionSteps(f.maxSteps)
+	globals, err := starlark.ExecFileOptions(
+		&syntax.FileOptions{
+			Recursion: f.recursion,
+		},
+		&thread,
+		fmt.Sprintf("%s.star", name),
+		code,
+		nil,
+	)
+	if err != nil {
+		return util.StatusWrapWithCode(err, codes.InvalidArgument, "Failed to load script")
+	}
+
+	function, err := extractFunction(name, globals)
+	if err != nil {
+		return util.StatusWrapWithCode(err, codes.FailedPrecondition, "Invalid source code")
+	}
+
+	newFunction := FunctionDefinition{
+		code: function,
+		hash: codeHash,
+	}
+
+	// Check test vectors before storing the new function.
+	if err := f.checkTestVectors(&newFunction); err != nil {
+		return err
+	}
+
+	f.function.Store(&newFunction)
+	return nil
+}
+
 // NewFunction creates a Function with the given name, script and options.
 // The script must define exactly one top-level binding: a function whose name
 // matches the given name.
@@ -61,63 +135,36 @@ func NewFunction(
 	script string,
 	maxSteps uint64,
 	recursion bool,
+	testVectors []TestVector,
 ) (*Function, error) {
-	thread := starlark.Thread{
-		Name: fmt.Sprintf("loading-%s", name),
+	newFunction := Function{
+		maxSteps:    maxSteps,
+		converter:   NewConverter(),
+		testVectors: testVectors,
+		recursion:   recursion,
 	}
-	thread.SetMaxExecutionSteps(maxSteps)
-	globals, err := starlark.ExecFileOptions(
-		&syntax.FileOptions{
-			Recursion: recursion,
-		},
-		&thread,
-		fmt.Sprintf("%s.star", name),
-		script,
-		nil,
-	)
-	if err != nil {
-		return nil, util.StatusWrapWithCode(err, codes.InvalidArgument, "Failed to load script")
-	}
-
-	function, err := extractFunction(name, globals)
-	if err != nil {
-		err = util.StatusWrapWithCode(err, codes.FailedPrecondition, "Invalid source code")
+	if err := newFunction.loadFunction(name, script); err != nil {
 		return nil, err
 	}
 
-	return &Function{
-		function:  function,
-		maxSteps:  maxSteps,
-		converter: NewConverter(),
-	}, nil
+	return &newFunction, nil
 }
 
-// checkTestVector calls the function with the arguments of the test vector,
-// and checks that the result equals the expected output.
-func (f *Function) checkTestVector(t *pb.TestVector) error {
-	args := make([]starlark.Value, 0, len(t.GetArgs()))
-	for i, a := range t.GetArgs() {
-		arg, err := fromProtoValue(a)
+// checkTestVectors calls a given function definition with the arguments of
+// each test vector, and checks that the result equals the expected output.
+func (f *Function) checkTestVectors(def *FunctionDefinition) error {
+	for i, t := range f.testVectors {
+		result, err := starlark.Call(f.newThread(), def.code, starlark.Tuple(t.arguments), nil)
 		if err != nil {
-			return util.StatusWrapfWithCode(err, codes.InvalidArgument, "Invalid argument %d", i)
+			return util.StatusWrapfWithCode(err, codes.FailedPrecondition, "Test vector %d: Failed to call function", i)
 		}
-		args = append(args, arg)
-	}
-	expected, err := fromProtoValue(t.GetExpectedOutput())
-	if err != nil {
-		return util.StatusWrapWithCode(err, codes.InvalidArgument, "Invalid expected output")
-	}
-
-	result, err := f.RawCall(args...)
-	if err != nil {
-		return util.StatusWrapWithCode(err, codes.FailedPrecondition, "Failed to call function")
-	}
-	equal, err := starlark.Equal(expected, result)
-	if err != nil {
-		return util.StatusWrapWithCode(err, codes.FailedPrecondition, "Failed to compare output")
-	}
-	if !equal {
-		return status.Errorf(codes.FailedPrecondition, "Expected output %s, got %s", expected, result)
+		equal, err := starlark.Equal(t.expected, result)
+		if err != nil {
+			return util.StatusWrapfWithCode(err, codes.FailedPrecondition, "Test vector %d: Failed to compare output", i)
+		}
+		if !equal {
+			return status.Errorf(codes.FailedPrecondition, "Test vector %d: Expected output %s, got %s", i, t.expected, result)
+		}
 	}
 	return nil
 }
@@ -134,17 +181,77 @@ func (f *Function) checkTestVector(t *pb.TestVector) error {
 // the script doesn't define the expected function, or if a test vector fails.
 // The step limit applies separately to loading the script and to each call,
 // including those made for test vectors.
-func NewFunctionFromConfiguration(config *pb.Function) (*Function, error) {
-	function, err := NewFunction(config.Name, config.Definition, config.MaxSteps, config.AllowRecursion)
+func NewFunctionFromConfiguration(
+	config *pb.Function,
+	group program.Group,
+	clock clock.Clock,
+) (*Function, error) {
+
+	switch v := config.GetDefinition().(type) {
+	case *pb.Function_Code:
+		testVectors, err := fromProtoTestVectors(config.TestVectors)
+		if err != nil {
+			return nil, err
+		}
+		return NewFunction(config.Name, v.Code, config.MaxSteps, config.AllowRecursion, testVectors)
+	case *pb.Function_Filepath:
+		return initialiseFunctionFromFilepath(config, group, clock)
+	default:
+		return nil, status.Error(codes.InvalidArgument, "unsupported definition")
+	}
+
+}
+
+func readFile(filepath string) (string, error) {
+	content, err := os.ReadFile(filepath)
+	if err != nil {
+		return "", util.StatusWrapf(err, "Failed to read %q", filepath)
+	}
+	return string(content), nil
+}
+
+func initialiseFunctionFromFilepath(
+	config *pb.Function,
+	group program.Group,
+	clock clock.Clock,
+) (*Function, error) {
+
+	filepath := config.GetFilepath()
+	code, err := readFile(filepath)
 	if err != nil {
 		return nil, err
 	}
 
-	for i, t := range config.TestVectors {
-		if err := function.checkTestVector(t); err != nil {
-			return nil, util.StatusWrapf(err, "Test vector %d", i)
-		}
+	testVectors, err := fromProtoTestVectors(config.TestVectors)
+	if err != nil {
+		return nil, err
 	}
+
+	function, err := NewFunction(config.Name, code, config.MaxSteps, config.AllowRecursion, testVectors)
+	if err != nil {
+		return nil, err
+	}
+
+	group.Go(func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
+		ticker, t := clock.NewTicker(60 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-t:
+				newFunctionDefinition, err := readFile(filepath)
+				if err != nil {
+					log.Printf("Failed to reload %s file: %v", filepath, err)
+					continue
+				}
+				err = function.loadFunction(config.Name, newFunctionDefinition)
+				if err != nil {
+					log.Printf("Failed to reload %s file: %v", filepath, err)
+				}
+			case <-ctx.Done():
+				return nil
+			}
+		}
+	})
 
 	return function, nil
 }
@@ -184,7 +291,7 @@ func (f *Function) Call[R any](args ...any) (R, error) {
 // arguments, and returns its result without conversion. A configured step
 // limit of zero means no limit.
 func (f *Function) RawCall(args ...starlark.Value) (starlark.Value, error) {
-	result, err := starlark.Call(f.newThread(), f.function, starlark.Tuple(args), nil)
+	result, err := starlark.Call(f.newThread(), f.GetFunction(), starlark.Tuple(args), nil)
 	if err != nil {
 		return nil, err
 	}

@@ -6,9 +6,17 @@ import (
 	"math"
 	"slices"
 
+	pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/starlark"
+	"github.com/buildbarn/bb-storage/pkg/util"
 	"go.starlark.net/starlark"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/types/known/structpb"
 )
+
+type TestVector struct {
+	arguments []starlark.Value
+	expected  starlark.Value
+}
 
 func fromProtoList(value *structpb.Value_ListValue) (starlark.Value, error) {
 	elements := make([]starlark.Value, 0, len(value.ListValue.GetValues()))
@@ -69,4 +77,30 @@ func fromProtoValue(value *structpb.Value) (starlark.Value, error) {
 	default:
 		return nil, fmt.Errorf("unsupported value %v", value.AsInterface())
 	}
+}
+
+func fromProtoTestVectors(testVectors []*pb.TestVector) ([]TestVector, error) {
+	result := make([]TestVector, len(testVectors))
+	for i, t := range testVectors {
+		args := make([]starlark.Value, 0, len(t.GetArgs()))
+		for n, a := range t.GetArgs() {
+			arg, err := fromProtoValue(a)
+			if err != nil {
+				return nil, util.StatusWrapfWithCode(err, codes.InvalidArgument, "Invalid argument %d", n)
+			}
+			// Value is frozen to prevent mutation over multiple test runs
+			arg.Freeze()
+			args = append(args, arg)
+		}
+		expected, err := fromProtoValue(t.GetExpectedOutput())
+		if err != nil {
+			return nil, util.StatusWrapWithCode(err, codes.InvalidArgument, "Invalid expected output")
+		}
+		expected.Freeze()
+		result[i] = TestVector{
+			arguments: args,
+			expected:  expected,
+		}
+	}
+	return result, nil
 }

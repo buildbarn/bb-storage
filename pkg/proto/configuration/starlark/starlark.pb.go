@@ -23,12 +23,16 @@ const (
 )
 
 type Function struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	Name           string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Definition     string                 `protobuf:"bytes,2,opt,name=definition,proto3" json:"definition,omitempty"`
-	MaxSteps       uint64                 `protobuf:"varint,3,opt,name=max_steps,json=maxSteps,proto3" json:"max_steps,omitempty"`
-	AllowRecursion bool                   `protobuf:"varint,4,opt,name=allow_recursion,json=allowRecursion,proto3" json:"allow_recursion,omitempty"`
-	TestVectors    []*TestVector          `protobuf:"bytes,5,rep,name=test_vectors,json=testVectors,proto3" json:"test_vectors,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Types that are valid to be assigned to Definition:
+	//
+	//	*Function_Code
+	//	*Function_Filepath
+	Definition     isFunction_Definition `protobuf_oneof:"definition"`
+	MaxSteps       uint64                `protobuf:"varint,4,opt,name=max_steps,json=maxSteps,proto3" json:"max_steps,omitempty"`
+	AllowRecursion bool                  `protobuf:"varint,5,opt,name=allow_recursion,json=allowRecursion,proto3" json:"allow_recursion,omitempty"`
+	TestVectors    []*TestVector         `protobuf:"bytes,6,rep,name=test_vectors,json=testVectors,proto3" json:"test_vectors,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -70,9 +74,27 @@ func (x *Function) GetName() string {
 	return ""
 }
 
-func (x *Function) GetDefinition() string {
+func (x *Function) GetDefinition() isFunction_Definition {
 	if x != nil {
 		return x.Definition
+	}
+	return nil
+}
+
+func (x *Function) GetCode() string {
+	if x != nil {
+		if x, ok := x.Definition.(*Function_Code); ok {
+			return x.Code
+		}
+	}
+	return ""
+}
+
+func (x *Function) GetFilepath() string {
+	if x != nil {
+		if x, ok := x.Definition.(*Function_Filepath); ok {
+			return x.Filepath
+		}
 	}
 	return ""
 }
@@ -97,6 +119,22 @@ func (x *Function) GetTestVectors() []*TestVector {
 	}
 	return nil
 }
+
+type isFunction_Definition interface {
+	isFunction_Definition()
+}
+
+type Function_Code struct {
+	Code string `protobuf:"bytes,2,opt,name=code,proto3,oneof"`
+}
+
+type Function_Filepath struct {
+	Filepath string `protobuf:"bytes,3,opt,name=filepath,proto3,oneof"`
+}
+
+func (*Function_Code) isFunction_Definition() {}
+
+func (*Function_Filepath) isFunction_Definition() {}
 
 type TestVector struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
@@ -154,15 +192,16 @@ var File_github_com_buildbarn_bb_storage_pkg_proto_configuration_starlark_starla
 
 const file_github_com_buildbarn_bb_storage_pkg_proto_configuration_starlark_starlark_proto_rawDesc = "" +
 	"\n" +
-	"Ogithub.com/buildbarn/bb-storage/pkg/proto/configuration/starlark/starlark.proto\x12 buildbarn.configuration.starlark\x1a\x1cgoogle/protobuf/struct.proto\"\xd5\x01\n" +
+	"Ogithub.com/buildbarn/bb-storage/pkg/proto/configuration/starlark/starlark.proto\x12 buildbarn.configuration.starlark\x1a\x1cgoogle/protobuf/struct.proto\"\xf7\x01\n" +
 	"\bFunction\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1e\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x04code\x18\x02 \x01(\tH\x00R\x04code\x12\x1c\n" +
+	"\bfilepath\x18\x03 \x01(\tH\x00R\bfilepath\x12\x1b\n" +
+	"\tmax_steps\x18\x04 \x01(\x04R\bmaxSteps\x12'\n" +
+	"\x0fallow_recursion\x18\x05 \x01(\bR\x0eallowRecursion\x12O\n" +
+	"\ftest_vectors\x18\x06 \x03(\v2,.buildbarn.configuration.starlark.TestVectorR\vtestVectorsB\f\n" +
 	"\n" +
-	"definition\x18\x02 \x01(\tR\n" +
-	"definition\x12\x1b\n" +
-	"\tmax_steps\x18\x03 \x01(\x04R\bmaxSteps\x12'\n" +
-	"\x0fallow_recursion\x18\x04 \x01(\bR\x0eallowRecursion\x12O\n" +
-	"\ftest_vectors\x18\x05 \x03(\v2,.buildbarn.configuration.starlark.TestVectorR\vtestVectors\"y\n" +
+	"definition\"y\n" +
 	"\n" +
 	"TestVector\x12*\n" +
 	"\x04args\x18\x01 \x03(\v2\x16.google.protobuf.ValueR\x04args\x12?\n" +
@@ -203,6 +242,10 @@ func init() {
 func file_github_com_buildbarn_bb_storage_pkg_proto_configuration_starlark_starlark_proto_init() {
 	if File_github_com_buildbarn_bb_storage_pkg_proto_configuration_starlark_starlark_proto != nil {
 		return
+	}
+	file_github_com_buildbarn_bb_storage_pkg_proto_configuration_starlark_starlark_proto_msgTypes[0].OneofWrappers = []any{
+		(*Function_Code)(nil),
+		(*Function_Filepath)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
