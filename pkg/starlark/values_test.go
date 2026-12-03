@@ -1,6 +1,7 @@
 package starlark_test
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -9,14 +10,20 @@ import (
 	go_starlark "go.starlark.net/starlark"
 )
 
+// converter is shared by all tests and benchmarks, so that benchmarks
+// measure the cost with conversion functions already cached.
+var converter = starlark.NewConverter()
+
 // testRoundTrip returns a subtest checking that a Go value remains
 // unchanged after converting it to a Starlark value and back.
-func testRoundTrip[T starlark.Convertible](want T) func(*testing.T) {
+func testRoundTrip[T any](want T) func(*testing.T) {
 	return func(t *testing.T) {
 		// Report panics as failures of this subtest, so that the
 		// remaining subtests still run.
 		require.NotPanics(t, func() {
-			got, err := starlark.FromValue[T](starlark.IntoValue(want))
+			value, err := converter.IntoValue(want)
+			require.NoError(t, err)
+			got, err := converter.FromValue[T](value)
 			require.NoError(t, err)
 			require.Equal(t, want, got)
 		})
@@ -89,17 +96,32 @@ func TestValueRoundTrip(t *testing.T) {
 		t.Run("Empty", testRoundTrip(map[string]bool{}))
 		t.Run("NonEmpty", testRoundTrip(map[string]bool{"a": true, "b": false}))
 	})
+
+	t.Run("Deep", func(t *testing.T) {
+		t.Run("SliceOfSlice", testRoundTrip([][]int64{{1}, {}, {2, 3}}))
+		t.Run("Depth5", testRoundTrip([][][][][]string{{{{{"x"}}}}}))
+		t.Run("Interleaved", testRoundTrip(
+			map[string][]map[string][]float64{
+				"a": {{"x": {1.5, 2}}, {}},
+				"b": {},
+			}))
+		t.Run("Depth8", testRoundTrip(
+			[]map[string][]map[string][]map[string][]map[string]bool{
+				{"k": {{"j": {{"i": {{"h": true}}}}}}},
+			}))
+	})
 }
 
 // testInverseRoundTrip returns a subtest checking that a Starlark value
 // remains unchanged after converting it to a Go value of type T and
 // back.
-func testInverseRoundTrip[T starlark.Convertible](want go_starlark.Value) func(*testing.T) {
+func testInverseRoundTrip[T any](want go_starlark.Value) func(*testing.T) {
 	return func(t *testing.T) {
 		require.NotPanics(t, func() {
-			goValue, err := starlark.FromValue[T](want)
+			goValue, err := converter.FromValue[T](want)
 			require.NoError(t, err)
-			got := starlark.IntoValue(goValue)
+			got, err := converter.IntoValue(goValue)
+			require.NoError(t, err)
 
 			equal, err := go_starlark.Equal(want, got)
 			require.NoError(t, err)
@@ -215,4 +237,158 @@ func TestValueInverseRoundTrip(t *testing.T) {
 			"b": no,
 		})))
 	})
+}
+
+func TestIntoValueOutput(t *testing.T) {
+	check := func(t *testing.T, want string, got go_starlark.Value, err error) {
+		t.Helper()
+		require.NoError(t, err)
+		require.Equal(t, want, got.String())
+	}
+	t.Run("SortedKeys", func(t *testing.T) {
+		got, err := converter.IntoValue(map[string]int64{"c": 3, "a": 1, "b": 2})
+		check(t, `{"a": 1, "b": 2, "c": 3}`, got, err)
+	})
+	t.Run("NestedSortedKeys", func(t *testing.T) {
+		got, err := converter.IntoValue(map[string][]int64{"c": {3}, "a": {1}, "b": {2}})
+		check(t, `{"a": [1], "b": [2], "c": [3]}`, got, err)
+	})
+	t.Run("NilSlice", func(t *testing.T) {
+		got, err := converter.IntoValue([]bool(nil))
+		check(t, `[]`, got, err)
+	})
+	t.Run("DynamicType", func(t *testing.T) {
+		var v any = int64(1)
+		got, err := converter.IntoValue(v)
+		check(t, `1`, got, err)
+	})
+	t.Run("Nil", func(t *testing.T) {
+		_, err := converter.IntoValue(nil)
+		require.EqualError(t, err, "unsupported value nil")
+	})
+}
+
+func TestValueErrors(t *testing.T) {
+	t.Run("WrongKind", func(t *testing.T) {
+		_, err := converter.FromValue[[][]int64](newList(go_starlark.MakeInt(1)))
+		require.EqualError(t, err, "expected list, got int")
+		_, err = converter.FromValue[map[string][]int64](newList())
+		require.EqualError(t, err, "expected dict, got list")
+		_, err = converter.FromValue[int64](go_starlark.String("x"))
+		require.EqualError(t, err, "expected int, got string")
+	})
+	t.Run("NonStringKey", func(t *testing.T) {
+		d := go_starlark.NewDict(1)
+		require.NoError(t, d.SetKey(go_starlark.MakeInt(1), go_starlark.MakeInt(1)))
+		_, err := converter.FromValue[map[string]int64](d)
+		require.EqualError(t, err, "expected string key, got int")
+	})
+	t.Run("UnsupportedTypes", func(t *testing.T) {
+		_, err := converter.FromValue[int](go_starlark.MakeInt(1))
+		require.Error(t, err)
+		_, err = converter.FromValue[[]map[int]string](newList())
+		require.Error(t, err)
+		_, err = converter.FromValue[[]any](newList())
+		require.Error(t, err)
+		type named string
+		_, err = converter.FromValue[[]named](newList())
+		require.Error(t, err)
+	})
+	t.Run("IntoUnsupportedTypes", func(t *testing.T) {
+		_, err := converter.IntoValue(1)
+		require.EqualError(t, err, "unsupported type int")
+		_, err = converter.IntoValue([]int{1})
+		require.EqualError(t, err, "unsupported type int")
+		_, err = converter.IntoValue(map[int]string{})
+		require.EqualError(t, err, "unsupported type map[int]string")
+		_, err = converter.IntoValue([]any{})
+		require.EqualError(t, err, "unsupported type interface {}")
+		type named string
+		_, err = converter.IntoValue(named("x"))
+		require.Error(t, err)
+	})
+}
+
+var benchSizes = []int{10, 100}
+
+func newBenchSlice(n int) []int64 {
+	s := make([]int64, n)
+	for i := range s {
+		s[i] = int64(i)
+	}
+	return s
+}
+
+func newBenchMap(n int) map[string]string {
+	m := make(map[string]string, n)
+	for i := range n {
+		m[fmt.Sprintf("key%04d", i)] = fmt.Sprintf("value%d", i)
+	}
+	return m
+}
+
+func BenchmarkIntoValue(b *testing.B) {
+	for _, n := range benchSizes {
+		benchmarkIntoValue(b, fmt.Sprintf("Int64Slice/%d", n), newBenchSlice(n))
+		benchmarkIntoValue(b, fmt.Sprintf("StringMap/%d", n), newBenchMap(n))
+	}
+}
+
+func BenchmarkFromValue(b *testing.B) {
+	for _, n := range benchSizes {
+		benchmarkFromValue(b, fmt.Sprintf("Int64Slice/%d", n), newBenchSlice(n))
+		benchmarkFromValue(b, fmt.Sprintf("StringMap/%d", n), newBenchMap(n))
+	}
+}
+
+func benchmarkIntoValue[T any](b *testing.B, name string, v T) {
+	b.Run(name, func(b *testing.B) {
+		for range b.N {
+			_, _ = converter.IntoValue(v)
+		}
+	})
+}
+
+func benchmarkFromValue[T any](b *testing.B, name string, v T) {
+	value, err := converter.IntoValue(v)
+	require.NoError(b, err)
+	b.Run(name, func(b *testing.B) {
+		for range b.N {
+			_, _ = converter.FromValue[T](value)
+		}
+	})
+}
+
+// repeatSlice returns a slice holding n copies of v.
+func repeatSlice[T any](n int, v T) []T {
+	s := make([]T, n)
+	for i := range s {
+		s[i] = v
+	}
+	return s
+}
+
+// repeatMap returns a map holding n copies of v.
+func repeatMap[T any](n int, v T) map[string]T {
+	m := make(map[string]T, n)
+	for i := range n {
+		m[fmt.Sprintf("key%04d", i)] = v
+	}
+	return m
+}
+
+func benchmarkNested[T any](b *testing.B, name string, v T) {
+	benchmarkIntoValue(b, "IntoValue/"+name, v)
+	benchmarkFromValue(b, "FromValue/"+name, v)
+}
+
+// BenchmarkNestedDepth measures the effect of nesting depth. All inputs
+// hold 100 base values in total; only their arrangement differs.
+func BenchmarkNestedDepth(b *testing.B) {
+	benchmarkNested(b, "Slice/Depth1", newBenchSlice(100))
+	benchmarkNested(b, "Slice/Depth2", repeatSlice(10, newBenchSlice(10)))
+	benchmarkNested(b, "Slice/Depth3", repeatSlice(5, repeatSlice(4, newBenchSlice(5))))
+	benchmarkNested(b, "Map/Depth1", newBenchMap(100))
+	benchmarkNested(b, "Map/Depth2", repeatMap(10, newBenchMap(10)))
+	benchmarkNested(b, "Map/Depth3", repeatMap(5, repeatMap(4, newBenchMap(5))))
 }

@@ -15,8 +15,9 @@ import (
 // Every call runs on a new thread, subject to the configured execution step
 // limit.
 type Function struct {
-	function *starlark.Function
-	maxSteps uint64
+	function  *starlark.Function
+	maxSteps  uint64
+	converter *Converter
 }
 
 func (f *Function) newThread() *starlark.Thread {
@@ -92,8 +93,9 @@ func NewFunction(
 	}
 
 	return &Function{
-		function: function,
-		maxSteps: maxSteps,
+		function:  function,
+		maxSteps:  maxSteps,
+		converter: NewConverter(),
 	}, nil
 }
 
@@ -159,18 +161,22 @@ func NewFunctionFromConfiguration(config *pb.Function) (*Function, error) {
 // cannot be converted to R.
 //
 // All arguments must have the same type T. To pass arguments of different
-// types, use IntoValue, RawCall and FromValue.
-func (f *Function) Call[T, R Convertible](args ...T) (R, error) {
+// types, use a Converter and RawCall.
+func (f *Function) Call[R any](args ...any) (R, error) {
 	var empty R
 	valueArgs := make([]starlark.Value, 0, len(args))
 	for _, arg := range args {
-		valueArgs = append(valueArgs, IntoValue(arg))
+		valueArg, err := f.converter.IntoValue(arg)
+		if err != nil {
+			return empty, err
+		}
+		valueArgs = append(valueArgs, valueArg)
 	}
 	result, err := f.RawCall(valueArgs...)
 	if err != nil {
 		return empty, err
 	}
-	goValue, err := FromValue[R](result)
+	goValue, err := f.converter.FromValue[R](result)
 	if err != nil {
 		return empty, err
 	}

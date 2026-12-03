@@ -63,30 +63,30 @@ func TestFunctionCall(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("Int64", func(t *testing.T) {
-		result, err := function.Call[int64, int64](2, 3)
+		result, err := function.Call[int64](int64(2), int64(3))
 		require.NoError(t, err)
 		require.Equal(t, int64(5), result)
 	})
 
 	t.Run("String", func(t *testing.T) {
-		result, err := function.Call[string, string]("foo", "bar")
+		result, err := function.Call[string]("foo", "bar")
 		require.NoError(t, err)
 		require.Equal(t, "foobar", result)
 	})
 
 	t.Run("Float64", func(t *testing.T) {
-		result, err := function.Call[float64, float64](1.5, 2)
+		result, err := function.Call[float64](1.5, 2.0)
 		require.NoError(t, err)
 		require.Equal(t, 3.5, result)
 	})
 
 	t.Run("WrongResultType", func(t *testing.T) {
-		_, err := function.Call[int64, string](2, 3)
+		_, err := function.Call[string](int64(2), int64(3))
 		require.EqualError(t, err, "expected string, got int")
 	})
 
 	t.Run("WrongArgumentCount", func(t *testing.T) {
-		_, err := function.Call[int64, int64](2)
+		_, err := function.Call[int64](int64(2))
 		require.ErrorContains(t, err, "missing 1 argument")
 	})
 }
@@ -112,7 +112,7 @@ func TestFunctionRecursion(t *testing.T) {
 		function, err := starlark.NewFunction("factorial", factorialScript, 0, true)
 		require.NoError(t, err)
 
-		result, err := function.Call[int64, int64](5)
+		result, err := function.Call[int64](int64(5))
 		require.NoError(t, err)
 		require.Equal(t, int64(120), result)
 	})
@@ -121,7 +121,7 @@ func TestFunctionRecursion(t *testing.T) {
 		function, err := starlark.NewFunction("factorial", factorialScript, 0, false)
 		require.NoError(t, err)
 
-		_, err = function.Call[int64, int64](5)
+		_, err = function.Call[int64](int64(5))
 		require.ErrorContains(t, err, "called recursively")
 	})
 }
@@ -131,20 +131,20 @@ func TestFunctionMaxSteps(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("WithinLimit", func(t *testing.T) {
-		result, err := function.Call[int64, int64](10)
+		result, err := function.Call[int64](int64(10))
 		require.NoError(t, err)
 		require.Equal(t, int64(45), result)
 	})
 
 	t.Run("LimitExceeded", func(t *testing.T) {
-		_, err := function.Call[int64, int64](1000)
+		_, err := function.Call[int64](int64(1000))
 		require.ErrorContains(t, err, "too many steps")
 	})
 
 	t.Run("LimitAppliesPerCall", func(t *testing.T) {
 		// Steps must not accumulate across calls.
 		for i := 0; i < 100; i++ {
-			_, err := function.Call[int64, int64](10)
+			_, err := function.Call[int64](int64(10))
 			require.NoError(t, err)
 		}
 	})
