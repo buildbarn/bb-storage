@@ -4,6 +4,7 @@ go_library(
     name = "starlark",
     srcs = [
         "function.go",
+        "proto.go",
         "values.go",
     ],
     importpath = "github.com/buildbarn/bb-storage/pkg/starlark",
