@@ -11,9 +11,9 @@ message Function {
   // Used to reference the function in the starlark runtime.
   string name = 1;
 
-  // The functions definition.
+  // The function's definition.
   // Only single top-level function definition is allowed.
-  string function = 2;
+  string definition = 2;
 
   // The maximum number of evaluation steps.
   uint64 max_steps = 3;

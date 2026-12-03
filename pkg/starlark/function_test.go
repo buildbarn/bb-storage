@@ -452,7 +452,7 @@ var configurationCases = []struct {
 		name: "PassingTestVectors",
 		json: `{
 		"name": "add",
-		"function": "def add(a, b):\n  return a + b",
+		"definition": "def add(a, b):\n  return a + b",
 		"testVectors": [
 			{"args": [2, 3], "expectedOutput": 5},
 			{"args": ["foo", "bar"], "expectedOutput": "foobar"},
@@ -464,7 +464,7 @@ var configurationCases = []struct {
 		name: "PassingTestVectorsWithContainersAndBooleans",
 		json: `{
 		"name": "lookup",
-		"function": "def lookup(d, k):\n  return d[k]",
+		"definition": "def lookup(d, k):\n  return d[k]",
 		"testVectors": [
 			{"args": [{"a": true, "b": false}, "a"], "expectedOutput": true},
 			{"args": [{"a": {"b": [1]}}, "a"], "expectedOutput": {"b": [1]}}
@@ -475,7 +475,7 @@ var configurationCases = []struct {
 		name: "PassingTestVectorsWithNone",
 		json: `{
 		"name": "identity",
-		"function": "def identity(x):\n  return x",
+		"definition": "def identity(x):\n  return x",
 		"testVectors": [
 			{"args": [null], "expectedOutput": null},
 			{"args": [[null, 1]], "expectedOutput": [null, 1]},
@@ -487,7 +487,7 @@ var configurationCases = []struct {
 		name: "FailingTestVectorWithNone",
 		json: `{
 		"name": "identity",
-		"function": "def identity(x):\n  return x",
+		"definition": "def identity(x):\n  return x",
 		"testVectors": [
 			{"args": [0], "expectedOutput": null}
 		]
@@ -498,7 +498,7 @@ var configurationCases = []struct {
 		name: "MissingExpectedOutput",
 		json: `{
 		"name": "identity",
-		"function": "def identity(x):\n  return x",
+		"definition": "def identity(x):\n  return x",
 		"testVectors": [
 			{"args": [null]}
 		]
@@ -510,7 +510,7 @@ var configurationCases = []struct {
 		name: "FailingTestVector",
 		json: `{
 		"name": "add",
-		"function": "def add(a, b):\n  return a + b",
+		"definition": "def add(a, b):\n  return a + b",
 		"testVectors": [
 			{"args": [2, 3], "expectedOutput": 5},
 			{"args": [2, 3], "expectedOutput": 6}
@@ -522,7 +522,7 @@ var configurationCases = []struct {
 		name: "PassingTestVectorsWithFloats",
 		json: `{
 		"name": "half",
-		"function": "def half(x):\n  return x / 2",
+		"definition": "def half(x):\n  return x / 2",
 		"testVectors": [
 			{"args": [3], "expectedOutput": 1.5},
 			{"args": [2.5], "expectedOutput": 1.25},
@@ -534,7 +534,7 @@ var configurationCases = []struct {
 		name: "UnsupportedValue",
 		json: `{
 		"name": "add",
-		"function": "def add(a, b):\n  return a + b",
+		"definition": "def add(a, b):\n  return a + b",
 		"testVectors": [
 			{"args": [9007199254740993, 3], "expectedOutput": 4}
 		]

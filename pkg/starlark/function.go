@@ -62,7 +62,6 @@ func NewFunction(
 	maxSteps uint64,
 	recursion bool,
 ) (*Function, error) {
-
 	thread := starlark.Thread{
 		Name: fmt.Sprintf("loading-%s", name),
 	}
@@ -136,7 +135,7 @@ func (f *Function) checkTestVector(t *pb.TestVector) error {
 // The step limit applies separately to loading the script and to each call,
 // including those made for test vectors.
 func NewFunctionFromConfiguration(config *pb.Function) (*Function, error) {
-	function, err := NewFunction(config.Name, config.Function, config.MaxSteps, config.AllowRecursion)
+	function, err := NewFunction(config.Name, config.Definition, config.MaxSteps, config.AllowRecursion)
 	if err != nil {
 		return nil, err
 	}
