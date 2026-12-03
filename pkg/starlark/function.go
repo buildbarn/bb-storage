@@ -49,12 +49,6 @@ func extractFunction(
 	return function, nil
 }
 
-func loadFileOptions(config *pb.Function) *syntax.FileOptions {
-	return &syntax.FileOptions{
-		Recursion: config.AllowRecursion,
-	}
-}
-
 // NewFunction creates a Function with the given name, script and options.
 // The script must define exactly one top-level binding: a function whose name
 // matches the given name.
