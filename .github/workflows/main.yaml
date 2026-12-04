@@ -588,25 +588,25 @@
             {
                "if": "matrix.host.upload",
                "name": "Push container bb_copy:bb_copy",
-               "run": "export SIGSTORE_ID_TOKEN=\"$(curl -sSfL -H \"Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}\" \"${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sigstore\" | jq -r .value)\"\nbazel run --stamp --config=sign //cmd/bb_copy:bb_copy_container_push\n",
+               "run": "bazel build --stamp --config=sign --workspace_status_command=\"bash tools/workspace-status.sh\" //cmd/bb_copy:bb_copy_container_push\nexport SIGSTORE_ID_TOKEN=\"$(curl -sSfL -H \"Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}\" \"${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sigstore\" | jq -r .value)\"\nbazel run --stamp --config=sign //cmd/bb_copy:bb_copy_container_push\n",
                "shell": "bash"
             },
             {
                "if": "matrix.host.upload",
                "name": "Push container bb_storage:bb_storage",
-               "run": "export SIGSTORE_ID_TOKEN=\"$(curl -sSfL -H \"Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}\" \"${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sigstore\" | jq -r .value)\"\nbazel run --stamp --config=sign //cmd/bb_storage:bb_storage_container_push\n",
+               "run": "bazel build --stamp --config=sign --workspace_status_command=\"bash tools/workspace-status.sh\" //cmd/bb_storage:bb_storage_container_push\nexport SIGSTORE_ID_TOKEN=\"$(curl -sSfL -H \"Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}\" \"${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sigstore\" | jq -r .value)\"\nbazel run --stamp --config=sign //cmd/bb_storage:bb_storage_container_push\n",
                "shell": "bash"
             },
             {
                "if": "matrix.host.upload",
                "name": "Push container partition_ephemeral_disks:partition_ephemeral_disks",
-               "run": "export SIGSTORE_ID_TOKEN=\"$(curl -sSfL -H \"Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}\" \"${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sigstore\" | jq -r .value)\"\nbazel run --stamp --config=sign //cmd/partition_ephemeral_disks:partition_ephemeral_disks_container_push\n",
+               "run": "bazel build --stamp --config=sign --workspace_status_command=\"bash tools/workspace-status.sh\" //cmd/partition_ephemeral_disks:partition_ephemeral_disks_container_push\nexport SIGSTORE_ID_TOKEN=\"$(curl -sSfL -H \"Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}\" \"${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sigstore\" | jq -r .value)\"\nbazel run --stamp --config=sign //cmd/partition_ephemeral_disks:partition_ephemeral_disks_container_push\n",
                "shell": "bash"
             },
             {
                "if": "matrix.host.upload",
                "name": "Push container sync_jwks_to_configmap:sync_jwks_to_configmap",
-               "run": "export SIGSTORE_ID_TOKEN=\"$(curl -sSfL -H \"Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}\" \"${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sigstore\" | jq -r .value)\"\nbazel run --stamp --config=sign //cmd/sync_jwks_to_configmap:sync_jwks_to_configmap_container_push\n",
+               "run": "bazel build --stamp --config=sign --workspace_status_command=\"bash tools/workspace-status.sh\" //cmd/sync_jwks_to_configmap:sync_jwks_to_configmap_container_push\nexport SIGSTORE_ID_TOKEN=\"$(curl -sSfL -H \"Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}\" \"${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sigstore\" | jq -r .value)\"\nbazel run --stamp --config=sign //cmd/sync_jwks_to_configmap:sync_jwks_to_configmap_container_push\n",
                "shell": "bash"
             }
          ],
