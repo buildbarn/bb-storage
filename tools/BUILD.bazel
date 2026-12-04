@@ -15,12 +15,14 @@ expand_template(
     visibility = ["//visibility:public"],
 )
 
-# Keyless cosign signing of pushed container images. The OIDC identity
-# token is read from $SIGSTORE_ID_TOKEN at deploy time, which GitHub
-# Actions mints for the workflow. Enabled with --config=sign.
+# Keyless cosign signing of pushed container images. The signer requests
+# the GitHub Actions OIDC identity token itself at signing time, which
+# requires the job to have the 'id-token: write' permission. Enabled
+# with --config=sign.
 signing_config(
     name = "cosign_keyless",
     args = [
+        "--oidc-provider=github-actions",
         "--fulcio-url=https://fulcio.sigstore.dev",
         "--rekor-url=https://rekor.sigstore.dev",
         "--tlog-upload=true",
