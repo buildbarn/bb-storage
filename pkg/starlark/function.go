@@ -288,6 +288,9 @@ func (f *Function) Call[R any](args ...any) (R, error) {
 // arguments, and returns its result without conversion. A configured step
 // limit of zero means no limit.
 func (f *Function) RawCall(args ...starlark.Value) (starlark.Value, error) {
+	for _, arg := range args {
+		arg.Freeze()
+	}
 	result, err := starlark.Call(f.newThread(), f.GetFunction(), starlark.Tuple(args), nil)
 	if err != nil {
 		return nil, err
