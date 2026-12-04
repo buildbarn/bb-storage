@@ -101,7 +101,6 @@ func requireStatus(t *testing.T, wantErr error, wantPrefix bool, err error) {
 // newFunctionCases holds scripts passed to NewFunction().
 var newFunctionCases = []struct {
 	name            string
-	functionName    string
 	script          string
 	maxSteps        uint64
 	wantErr         error
@@ -109,39 +108,50 @@ var newFunctionCases = []struct {
 	wantErrContains string
 }{
 	{
-		name:         "Success",
-		functionName: "add",
-		script:       addScript,
+		name:   "Success",
+		script: addScript,
 	},
 	{
-		name:         "SyntaxError",
-		functionName: "add",
-		script:       "def add(:",
-		wantErr:      status.Error(codes.InvalidArgument, "Failed to load script: "),
-		wantPrefix:   true,
+		name:   "AnyName",
+		script: "def some_other_name():\n  pass",
 	},
 	{
-		name:         "WrongName",
-		functionName: "subtract",
-		script:       addScript,
-		wantErr:      status.Error(codes.FailedPrecondition, "Invalid source code: function subtract not found at the top level"),
+		name:   "Lambda",
+		script: "f = lambda x: x",
 	},
 	{
-		name:         "NotAFunction",
-		functionName: "add",
-		script:       "add = 1",
-		wantErr:      status.Error(codes.FailedPrecondition, "Invalid source code: binding add is not a top-level function"),
+		name:       "SyntaxError",
+		script:     "def add(:",
+		wantErr:    status.Error(codes.InvalidArgument, "Failed to load script: "),
+		wantPrefix: true,
 	},
 	{
-		name:         "MultipleBindings",
-		functionName: "add",
-		script:       "x = 1\n" + addScript,
-		wantErr:      status.Error(codes.FailedPrecondition, "Invalid source code: Expected a single top-level function"),
-		wantPrefix:   true,
+		name:    "NoBindings",
+		script:  "",
+		wantErr: status.Error(codes.FailedPrecondition, "Invalid source code: script has no top-level bindings, while it must define exactly one function"),
+	},
+	{
+		name:    "NotAFunction",
+		script:  "add = 1",
+		wantErr: status.Error(codes.FailedPrecondition, "Invalid source code: the only top-level binding \"add\" is of type int, while it must be a function"),
+	},
+	{
+		name:    "BuiltinFunction",
+		script:  "f = len",
+		wantErr: status.Error(codes.FailedPrecondition, "Invalid source code: the only top-level binding \"f\" is of type builtin_function_or_method, while it must be a function"),
+	},
+	{
+		name:    "VariableAndFunction",
+		script:  "x = 1\n" + addScript,
+		wantErr: status.Error(codes.FailedPrecondition, "Invalid source code: script has 2 top-level bindings, while it must define exactly one function: \"add\" (function), \"x\" (int)"),
+	},
+	{
+		name:    "TwoFunctions",
+		script:  "def b():\n  pass\ndef a():\n  pass",
+		wantErr: status.Error(codes.FailedPrecondition, "Invalid source code: script has 2 top-level bindings, while it must define exactly one function: \"a\" (function), \"b\" (function)"),
 	},
 	{
 		name:            "MaxStepsWhileLoading",
-		functionName:    "f",
 		script:          "def f(x=[i for i in range(1000)]):\n  return x",
 		maxSteps:        100,
 		wantErr:         status.Error(codes.InvalidArgument, "Failed to load script: "),
@@ -153,7 +163,7 @@ var newFunctionCases = []struct {
 func TestNewFunction(t *testing.T) {
 	for _, c := range newFunctionCases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := starlark.NewFunction(c.functionName, c.script, c.maxSteps, false, nil)
+			_, err := starlark.NewFunction(c.script, c.maxSteps, false, nil)
 			requireStatus(t, c.wantErr, c.wantPrefix, err)
 			if c.wantErrContains != "" {
 				require.ErrorContains(t, err, c.wantErrContains)
@@ -175,13 +185,12 @@ func returning[R any]() call {
 // callCases holds calls made through Function.Call(). One of goWant,
 // wantErr and wantErrContains is set.
 var callCases = []struct {
-	name         string
-	functionName string
-	script       string
-	maxSteps     uint64
-	recursion    bool
-	call         call
-	goArgs       []any
+	name      string
+	script    string
+	maxSteps  uint64
+	recursion bool
+	call      call
+	goArgs    []any
 	// repeat is the number of times the same Function is called. Zero
 	// means once.
 	repeat          int
@@ -190,74 +199,65 @@ var callCases = []struct {
 	wantErrContains string
 }{
 	{
-		name:         "Int64",
-		functionName: "add",
-		script:       addScript,
-		call:         returning[int64](),
-		goArgs:       []any{int64(2), int64(3)},
-		goWant:       int64(5),
+		name:   "Int64",
+		script: addScript,
+		call:   returning[int64](),
+		goArgs: []any{int64(2), int64(3)},
+		goWant: int64(5),
 	},
 	{
-		name:         "String",
-		functionName: "add",
-		script:       addScript,
-		call:         returning[string](),
-		goArgs:       []any{"foo", "bar"},
-		goWant:       "foobar",
+		name:   "String",
+		script: addScript,
+		call:   returning[string](),
+		goArgs: []any{"foo", "bar"},
+		goWant: "foobar",
 	},
 	{
-		name:         "Float64",
-		functionName: "add",
-		script:       addScript,
-		call:         returning[float64](),
-		goArgs:       []any{1.5, 2.0},
-		goWant:       3.5,
+		name:   "Float64",
+		script: addScript,
+		call:   returning[float64](),
+		goArgs: []any{1.5, 2.0},
+		goWant: 3.5,
 	},
 	{
-		name:         "WrongResultType",
-		functionName: "add",
-		script:       addScript,
-		call:         returning[string](),
-		goArgs:       []any{int64(2), int64(3)},
-		wantErr:      "expected string, got int",
+		name:    "WrongResultType",
+		script:  addScript,
+		call:    returning[string](),
+		goArgs:  []any{int64(2), int64(3)},
+		wantErr: "expected string, got int",
 	},
 	{
 		name:            "WrongArgumentCount",
-		functionName:    "add",
 		script:          addScript,
 		call:            returning[int64](),
 		goArgs:          []any{int64(2)},
 		wantErrContains: "missing 1 argument",
 	},
 	{
-		name:         "RecursionAllowed",
-		functionName: "factorial",
-		script:       factorialScript,
-		recursion:    true,
-		call:         returning[int64](),
-		goArgs:       []any{int64(5)},
-		goWant:       int64(120),
+		name:      "RecursionAllowed",
+		script:    factorialScript,
+		recursion: true,
+		call:      returning[int64](),
+		goArgs:    []any{int64(5)},
+		goWant:    int64(120),
 	},
 	{
 		name:            "RecursionDisallowed",
-		functionName:    "factorial",
 		script:          factorialScript,
 		call:            returning[int64](),
 		goArgs:          []any{int64(5)},
 		wantErrContains: "called recursively",
 	},
 	{
-		name:         "WithinMaxSteps",
-		functionName: "sum",
-		script:       sumScript,
-		maxSteps:     1000,
-		call:         returning[int64](),
-		goArgs:       []any{int64(10)},
-		goWant:       int64(45),
+		name:     "WithinMaxSteps",
+		script:   sumScript,
+		maxSteps: 1000,
+		call:     returning[int64](),
+		goArgs:   []any{int64(10)},
+		goWant:   int64(45),
 	},
 	{
 		name:            "MaxStepsExceeded",
-		functionName:    "sum",
 		script:          sumScript,
 		maxSteps:        1000,
 		call:            returning[int64](),
@@ -266,21 +266,20 @@ var callCases = []struct {
 	},
 	// Steps must not accumulate across calls.
 	{
-		name:         "MaxStepsAppliesPerCall",
-		functionName: "sum",
-		script:       sumScript,
-		maxSteps:     1000,
-		call:         returning[int64](),
-		goArgs:       []any{int64(10)},
-		repeat:       100,
-		goWant:       int64(45),
+		name:     "MaxStepsAppliesPerCall",
+		script:   sumScript,
+		maxSteps: 1000,
+		call:     returning[int64](),
+		goArgs:   []any{int64(10)},
+		repeat:   100,
+		goWant:   int64(45),
 	},
 }
 
 func TestFunctionCall(t *testing.T) {
 	for _, c := range callCases {
 		t.Run(c.name, func(t *testing.T) {
-			function, err := starlark.NewFunction(c.functionName, c.script, c.maxSteps, c.recursion, nil)
+			function, err := starlark.NewFunction(c.script, c.maxSteps, c.recursion, nil)
 			require.NoError(t, err)
 
 			for range max(c.repeat, 1) {
@@ -304,7 +303,6 @@ func TestFunctionCall(t *testing.T) {
 // wantErrContains is set.
 var rawCallCases = []struct {
 	name            string
-	functionName    string
 	script          string
 	starlarkArgs    []go_starlark.Value
 	starlarkWant    go_starlark.Value
@@ -312,103 +310,103 @@ var rawCallCases = []struct {
 }{
 	{
 		name:         "Success",
-		functionName: "add", script: addScript,
+		script:       addScript,
 		starlarkArgs: []go_starlark.Value{go_starlark.MakeInt(2), go_starlark.MakeInt(3)},
 		starlarkWant: go_starlark.MakeInt(5),
 	},
 	{
-		name:         "EvaluationError",
-		functionName: "add", script: addScript,
+		name:            "EvaluationError",
+		script:          addScript,
 		starlarkArgs:    []go_starlark.Value{go_starlark.MakeInt(2), go_starlark.String("3")},
 		wantErrContains: "unknown binary op: int + string",
 	},
 	{
 		name:         "None",
-		functionName: "identity", script: identityScript,
+		script:       identityScript,
 		starlarkArgs: []go_starlark.Value{go_starlark.None},
 		starlarkWant: go_starlark.None,
 	},
 	{
 		name:         "NoneType",
-		functionName: "type_of", script: typeScript,
+		script:       typeScript,
 		starlarkArgs: []go_starlark.Value{go_starlark.None},
 		starlarkWant: go_starlark.String("NoneType"),
 	},
 	{
-		name:         "NoneOperand",
-		functionName: "add", script: addScript,
+		name:            "NoneOperand",
+		script:          addScript,
 		starlarkArgs:    []go_starlark.Value{go_starlark.None, go_starlark.MakeInt(1)},
 		wantErrContains: "unknown binary op: NoneType + int",
 	},
 	{
 		name:         "MixedList",
-		functionName: "identity", script: identityScript,
+		script:       identityScript,
 		starlarkArgs: []go_starlark.Value{newMixedList()},
 		starlarkWant: newMixedList(),
 	},
 	{
 		name:         "MixedListConcatenation",
-		functionName: "add", script: addScript,
+		script:       addScript,
 		starlarkArgs: []go_starlark.Value{newList(go_starlark.MakeInt(1)), newList(go_starlark.String("a"), go_starlark.None)},
 		starlarkWant: newList(go_starlark.MakeInt(1), go_starlark.String("a"), go_starlark.None),
 	},
 	{
 		name:         "MixedDict",
-		functionName: "identity", script: identityScript,
+		script:       identityScript,
 		starlarkArgs: []go_starlark.Value{newMixedDict()},
 		starlarkWant: newMixedDict(),
 	},
 	{
 		name:         "MixedDictTupleKey",
-		functionName: "lookup", script: lookupScript,
+		script:       lookupScript,
 		starlarkArgs: []go_starlark.Value{newMixedDict(), go_starlark.Tuple{go_starlark.True, go_starlark.Float(0.5)}},
 		starlarkWant: go_starlark.None,
 	},
 	{
 		name:         "MixedDictIntKey",
-		functionName: "lookup", script: lookupScript,
+		script:       lookupScript,
 		starlarkArgs: []go_starlark.Value{newMixedDict(), go_starlark.MakeInt(2)},
 		starlarkWant: newList(go_starlark.None),
 	},
 	{
-		name:         "MixedDictMissingKey",
-		functionName: "lookup", script: lookupScript,
+		name:            "MixedDictMissingKey",
+		script:          lookupScript,
 		starlarkArgs:    []go_starlark.Value{newMixedDict(), go_starlark.String("b")},
 		wantErrContains: "not in dict",
 	},
 	{
 		name:         "EmptyTuple",
-		functionName: "identity", script: identityScript,
+		script:       identityScript,
 		starlarkArgs: []go_starlark.Value{go_starlark.Tuple{}},
 		starlarkWant: go_starlark.Tuple{},
 	},
 	{
 		name:         "TupleConcatenation",
-		functionName: "add", script: addScript,
+		script:       addScript,
 		starlarkArgs: []go_starlark.Value{go_starlark.Tuple{go_starlark.MakeInt(1)}, go_starlark.Tuple{go_starlark.None}},
 		starlarkWant: go_starlark.Tuple{go_starlark.MakeInt(1), go_starlark.None},
 	},
 	{
 		name:         "Set",
-		functionName: "identity", script: identityScript,
+		script:       identityScript,
 		starlarkArgs: []go_starlark.Value{newSet(go_starlark.MakeInt(1), go_starlark.String("a"))},
 		starlarkWant: newSet(go_starlark.MakeInt(1), go_starlark.String("a")),
 	},
 	{
 		name:         "SetType",
-		functionName: "type_of", script: typeScript,
+		script:       typeScript,
 		starlarkArgs: []go_starlark.Value{newSet()},
 		starlarkWant: go_starlark.String("set"),
 	},
 	{
 		name:         "IntBeyondInt64",
-		functionName: "add", script: addScript,
+		script:       addScript,
 		starlarkArgs: []go_starlark.Value{go_starlark.MakeUint64(math.MaxUint64), go_starlark.MakeInt(1)},
 		starlarkWant: go_starlark.MakeBigInt(new(big.Int).Lsh(big.NewInt(1), 64)),
 	},
 	{
 		name:         "BytesConcatenation",
-		functionName: "add", script: addScript,
+		script:       addScript,
 		starlarkArgs: []go_starlark.Value{go_starlark.Bytes("a"), go_starlark.Bytes("b")},
 		starlarkWant: go_starlark.Bytes("ab"),
 	},
@@ -417,7 +415,7 @@ var rawCallCases = []struct {
 func TestFunctionRawCall(t *testing.T) {
 	for _, c := range rawCallCases {
 		t.Run(c.name, func(t *testing.T) {
-			function, err := starlark.NewFunction(c.functionName, c.script, 0, false, nil)
+			function, err := starlark.NewFunction(c.script, 0, false, nil)
 			require.NoError(t, err)
 
 			starlarkResult, err := function.RawCall(c.starlarkArgs...)
@@ -454,7 +452,6 @@ var configurationCases = []struct {
 	{
 		name: "PassingTestVectors",
 		json: `{
-		"name": "add",
 		"code": "def add(a, b):\n  return a + b",
 		"testVectors": [
 			{"args": [2, 3], "expectedOutput": 5},
@@ -466,7 +463,6 @@ var configurationCases = []struct {
 	{
 		name: "PassingTestVectorsWithContainersAndBooleans",
 		json: `{
-		"name": "lookup",
 		"code": "def lookup(d, k):\n  return d[k]",
 		"testVectors": [
 			{"args": [{"a": true, "b": false}, "a"], "expectedOutput": true},
@@ -477,7 +473,6 @@ var configurationCases = []struct {
 	{
 		name: "PassingTestVectorsWithNone",
 		json: `{
-		"name": "identity",
 		"code": "def identity(x):\n  return x",
 		"testVectors": [
 			{"args": [null], "expectedOutput": null},
@@ -489,7 +484,6 @@ var configurationCases = []struct {
 	{
 		name: "FailingTestVectorWithNone",
 		json: `{
-		"name": "identity",
 		"code": "def identity(x):\n  return x",
 		"testVectors": [
 			{"args": [0], "expectedOutput": null}
@@ -500,7 +494,6 @@ var configurationCases = []struct {
 	{
 		name: "MissingExpectedOutput",
 		json: `{
-		"name": "identity",
 		"code": "def identity(x):\n  return x",
 		"testVectors": [
 			{"args": [null]}
@@ -512,7 +505,6 @@ var configurationCases = []struct {
 	{
 		name: "FailingTestVector",
 		json: `{
-		"name": "add",
 		"code": "def add(a, b):\n  return a + b",
 		"testVectors": [
 			{"args": [2, 3], "expectedOutput": 5},
@@ -524,7 +516,6 @@ var configurationCases = []struct {
 	{
 		name: "PassingTestVectorsWithFloats",
 		json: `{
-		"name": "half",
 		"code": "def half(x):\n  return x / 2",
 		"testVectors": [
 			{"args": [3], "expectedOutput": 1.5},
@@ -536,7 +527,6 @@ var configurationCases = []struct {
 	{
 		name: "UnsupportedValue",
 		json: `{
-		"name": "add",
 		"code": "def add(a, b):\n  return a + b",
 		"testVectors": [
 			{"args": [9007199254740993, 3], "expectedOutput": 4}
@@ -547,14 +537,13 @@ var configurationCases = []struct {
 	},
 	{
 		name:       "MissingDefinition",
-		json:       `{"name": "add"}`,
+		json:       `{}`,
 		wantErr:    status.Error(codes.InvalidArgument, "unsupported definition"),
 		wantPrefix: true,
 	},
 	{
 		name: "FailingTestVectorCall",
 		json: `{
-		"name": "add",
 		"code": "def add(a, b):\n  return a + b",
 		"testVectors": [
 			{"args": [2, 3], "expectedOutput": 5},
@@ -567,7 +556,6 @@ var configurationCases = []struct {
 	{
 		name: "TestVectorMutatingArgument",
 		json: `{
-		"name": "grow",
 		"code": "def grow(x):\n  x.append(0)\n  return len(x)",
 		"testVectors": [
 			{"args": [[]], "expectedOutput": 1}
@@ -590,19 +578,19 @@ func TestNewFunctionFromConfiguration(t *testing.T) {
 // Scripts used by the tests that load a function from a file. They only
 // differ in the number that is added to the argument.
 const (
-	addOneScript    = "def f(x):\n  return x + 1\n"
-	addTwoScript    = "def f(x):\n  return x + 2\n"
-	addThreeScript  = "def f(x):\n  return x + 3\n"
-	syntaxErrorFile = "def f(:\n"
-	wrongNameScript = "def g(x):\n  return x\n"
-	recursiveScript = "def f(x):\n  return 0 if x == 0 else 1 + f(x - 1)\n"
+	addOneScript       = "def f(x):\n  return x + 1\n"
+	addTwoScript       = "def f(x):\n  return x + 2\n"
+	addThreeScript     = "def f(x):\n  return x + 3\n"
+	syntaxErrorFile    = "def f(:\n"
+	extraBindingScript = "x = 1\n" + addTwoScript
+	renamedScript      = "def g(x):\n  return x + 2\n"
+	recursiveScript    = "def f(x):\n  return 0 if x == 0 else 1 + f(x - 1)\n"
 )
 
-// newFileConfiguration returns a configuration of a function named "f"
-// that is loaded from a file.
+// newFileConfiguration returns a configuration of a function that is
+// loaded from a file.
 func newFileConfiguration(path string, testVectors ...*pb.TestVector) *pb.Function {
 	return &pb.Function{
-		Name:        "f",
 		Definition:  &pb.Function_Filepath{Filepath: path},
 		TestVectors: testVectors,
 	}
@@ -638,8 +626,8 @@ var fileErrorCases = []struct {
 		wantErr:  "Failed to load script: ",
 	},
 	{
-		name:     "WrongName",
-		script:   []byte(wrongNameScript),
+		name:     "ExtraBinding",
+		script:   []byte(extraBindingScript),
 		wantCode: codes.FailedPrecondition,
 		wantErr:  "Invalid source code: ",
 	},

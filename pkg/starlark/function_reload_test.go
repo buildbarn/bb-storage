@@ -64,8 +64,12 @@ var reloadCases = []struct {
 		steps: []reloadStep{{syntaxErrorFile, 11}, {addTwoScript, 12}},
 	},
 	{
-		name:  "WrongName",
-		steps: []reloadStep{{wrongNameScript, 11}, {addTwoScript, 12}},
+		name:  "ExtraBinding",
+		steps: []reloadStep{{extraBindingScript, 11}, {addTwoScript, 12}},
+	},
+	{
+		name:  "RenamedFunction",
+		steps: []reloadStep{{renamedScript, 12}},
 	},
 	{
 		name:  "RemovedFile",

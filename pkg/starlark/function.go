@@ -2,10 +2,12 @@ package starlark
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"log"
 	"os"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -50,27 +52,27 @@ func (f *Function) newThread() *starlark.Thread {
 	return &thread
 }
 
-func extractFunction(
-	name string,
-	globals starlark.StringDict,
-) (*starlark.Function, error) {
-	if len(globals) != 1 {
-		return nil, fmt.Errorf(
-			"Expected a single top-level function , got %d top-level bindings",
-			len(globals),
-		)
+// extractFunction returns the function defined by a script. The script
+// must have exactly one top-level binding, and it must be a function.
+func extractFunction(globals starlark.StringDict) (*starlark.Function, error) {
+	// Keys() returns the names in sorted order.
+	names := globals.Keys()
+	switch len(names) {
+	case 0:
+		return nil, errors.New("script has no top-level bindings, while it must define exactly one function")
+	case 1:
+		function, ok := globals[names[0]].(*starlark.Function)
+		if !ok {
+			return nil, fmt.Errorf("the only top-level binding %q is of type %s, while it must be a function", names[0], globals[names[0]].Type())
+		}
+		return function, nil
+	default:
+		bindings := make([]string, 0, len(names))
+		for _, name := range names {
+			bindings = append(bindings, fmt.Sprintf("%q (%s)", name, globals[name].Type()))
+		}
+		return nil, fmt.Errorf("script has %d top-level bindings, while it must define exactly one function: %s", len(names), strings.Join(bindings, ", "))
 	}
-
-	binding, ok := globals[name]
-	if !ok {
-		return nil, fmt.Errorf("function %s not found at the top level", name)
-	}
-
-	function, ok := binding.(*starlark.Function)
-	if !ok {
-		return nil, fmt.Errorf("binding %s is not a top-level function", name)
-	}
-	return function, nil
 }
 
 func hashCode(script string) uint32 {
@@ -79,7 +81,7 @@ func hashCode(script string) uint32 {
 	return h.Sum32()
 }
 
-func (f *Function) loadFunction(name, code string) error {
+func (f *Function) loadFunction(code string) error {
 	oldFunction := f.function.Load()
 	codeHash := hashCode(code)
 	if oldFunction != nil && codeHash == f.function.Load().hash {
@@ -88,7 +90,7 @@ func (f *Function) loadFunction(name, code string) error {
 	}
 
 	thread := starlark.Thread{
-		Name: fmt.Sprintf("loading-%s", name),
+		Name: "loading",
 	}
 	thread.SetMaxExecutionSteps(f.maxSteps)
 	globals, err := starlark.ExecFileOptions(
@@ -96,7 +98,7 @@ func (f *Function) loadFunction(name, code string) error {
 			Recursion: f.recursion,
 		},
 		&thread,
-		fmt.Sprintf("%s.star", name),
+		"function.star",
 		code,
 		nil,
 	)
@@ -104,7 +106,7 @@ func (f *Function) loadFunction(name, code string) error {
 		return util.StatusWrapWithCode(err, codes.InvalidArgument, "Failed to load script")
 	}
 
-	function, err := extractFunction(name, globals)
+	function, err := extractFunction(globals)
 	if err != nil {
 		return util.StatusWrapWithCode(err, codes.FailedPrecondition, "Invalid source code")
 	}
@@ -123,15 +125,13 @@ func (f *Function) loadFunction(name, code string) error {
 	return nil
 }
 
-// NewFunction creates a Function with the given name, script and options.
-// The script must define exactly one top-level binding: a function whose name
-// matches the given name.
+// NewFunction creates a Function with the given script and options. The
+// script must define exactly one top-level binding: a function.
 //
 // It returns InvalidArgument if the script cannot be parsed or executed, and
-// FailedPrecondition if the script doesn't define the expected function. The
+// FailedPrecondition if the script doesn't define exactly one function. The
 // step limit applies separately to loading the script and to each call.
 func NewFunction(
-	name string,
 	script string,
 	maxSteps uint64,
 	recursion bool,
@@ -143,7 +143,7 @@ func NewFunction(
 		testVectors: testVectors,
 		recursion:   recursion,
 	}
-	if err := newFunction.loadFunction(name, script); err != nil {
+	if err := newFunction.loadFunction(script); err != nil {
 		return nil, err
 	}
 
@@ -171,14 +171,14 @@ func (f *Function) checkTestVectors(def *FunctionDefinition) error {
 
 // NewFunctionFromConfiguration creates a Function by executing the script in
 // the configuration. The script must define exactly one top-level binding: a
-// function whose name matches the configured name.
+// function.
 //
 // The function is then checked against the configured test vectors, and is only
 // returned if all of them pass.
 //
 // It returns InvalidArgument if the script cannot be parsed or executed, or if
 // a test vector contains an unsupported value. It returns FailedPrecondition if
-// the script doesn't define the expected function, or if a test vector fails.
+// the script doesn't define exactly one function, or if a test vector fails.
 // The step limit applies separately to loading the script and to each call,
 // including those made for test vectors.
 func NewFunctionFromConfiguration(
@@ -192,7 +192,7 @@ func NewFunctionFromConfiguration(
 		if err != nil {
 			return nil, err
 		}
-		return NewFunction(config.Name, v.Code, config.MaxSteps, config.AllowRecursion, testVectors)
+		return NewFunction(v.Code, config.MaxSteps, config.AllowRecursion, testVectors)
 	case *pb.Function_Filepath:
 		return initialiseFunctionFromFilepath(config, group, clock)
 	default:
@@ -224,7 +224,7 @@ func initialiseFunctionFromFilepath(
 		return nil, err
 	}
 
-	function, err := NewFunction(config.Name, code, config.MaxSteps, config.AllowRecursion, testVectors)
+	function, err := NewFunction(code, config.MaxSteps, config.AllowRecursion, testVectors)
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +240,7 @@ func initialiseFunctionFromFilepath(
 					log.Printf("Failed to reload %s file: %v", filepath, err)
 					continue
 				}
-				err = function.loadFunction(config.Name, newFunctionDefinition)
+				err = function.loadFunction(newFunctionDefinition)
 				if err != nil {
 					log.Printf("Failed to reload %s file: %v", filepath, err)
 				}

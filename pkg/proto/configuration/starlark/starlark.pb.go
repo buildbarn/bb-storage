@@ -24,15 +24,14 @@ const (
 
 type Function struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// Types that are valid to be assigned to Definition:
 	//
 	//	*Function_Code
 	//	*Function_Filepath
 	Definition     isFunction_Definition `protobuf_oneof:"definition"`
-	MaxSteps       uint64                `protobuf:"varint,4,opt,name=max_steps,json=maxSteps,proto3" json:"max_steps,omitempty"`
-	AllowRecursion bool                  `protobuf:"varint,5,opt,name=allow_recursion,json=allowRecursion,proto3" json:"allow_recursion,omitempty"`
-	TestVectors    []*TestVector         `protobuf:"bytes,6,rep,name=test_vectors,json=testVectors,proto3" json:"test_vectors,omitempty"`
+	MaxSteps       uint64                `protobuf:"varint,3,opt,name=max_steps,json=maxSteps,proto3" json:"max_steps,omitempty"`
+	AllowRecursion bool                  `protobuf:"varint,4,opt,name=allow_recursion,json=allowRecursion,proto3" json:"allow_recursion,omitempty"`
+	TestVectors    []*TestVector         `protobuf:"bytes,5,rep,name=test_vectors,json=testVectors,proto3" json:"test_vectors,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -65,13 +64,6 @@ func (x *Function) ProtoReflect() protoreflect.Message {
 // Deprecated: Use Function.ProtoReflect.Descriptor instead.
 func (*Function) Descriptor() ([]byte, []int) {
 	return file_github_com_buildbarn_bb_storage_pkg_proto_configuration_starlark_starlark_proto_rawDescGZIP(), []int{0}
-}
-
-func (x *Function) GetName() string {
-	if x != nil {
-		return x.Name
-	}
-	return ""
 }
 
 func (x *Function) GetDefinition() isFunction_Definition {
@@ -125,11 +117,11 @@ type isFunction_Definition interface {
 }
 
 type Function_Code struct {
-	Code string `protobuf:"bytes,2,opt,name=code,proto3,oneof"`
+	Code string `protobuf:"bytes,1,opt,name=code,proto3,oneof"`
 }
 
 type Function_Filepath struct {
-	Filepath string `protobuf:"bytes,3,opt,name=filepath,proto3,oneof"`
+	Filepath string `protobuf:"bytes,2,opt,name=filepath,proto3,oneof"`
 }
 
 func (*Function_Code) isFunction_Definition() {}
@@ -192,14 +184,13 @@ var File_github_com_buildbarn_bb_storage_pkg_proto_configuration_starlark_starla
 
 const file_github_com_buildbarn_bb_storage_pkg_proto_configuration_starlark_starlark_proto_rawDesc = "" +
 	"\n" +
-	"Ogithub.com/buildbarn/bb-storage/pkg/proto/configuration/starlark/starlark.proto\x12 buildbarn.configuration.starlark\x1a\x1cgoogle/protobuf/struct.proto\"\xf7\x01\n" +
-	"\bFunction\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x04code\x18\x02 \x01(\tH\x00R\x04code\x12\x1c\n" +
-	"\bfilepath\x18\x03 \x01(\tH\x00R\bfilepath\x12\x1b\n" +
-	"\tmax_steps\x18\x04 \x01(\x04R\bmaxSteps\x12'\n" +
-	"\x0fallow_recursion\x18\x05 \x01(\bR\x0eallowRecursion\x12O\n" +
-	"\ftest_vectors\x18\x06 \x03(\v2,.buildbarn.configuration.starlark.TestVectorR\vtestVectorsB\f\n" +
+	"Ogithub.com/buildbarn/bb-storage/pkg/proto/configuration/starlark/starlark.proto\x12 buildbarn.configuration.starlark\x1a\x1cgoogle/protobuf/struct.proto\"\xe3\x01\n" +
+	"\bFunction\x12\x14\n" +
+	"\x04code\x18\x01 \x01(\tH\x00R\x04code\x12\x1c\n" +
+	"\bfilepath\x18\x02 \x01(\tH\x00R\bfilepath\x12\x1b\n" +
+	"\tmax_steps\x18\x03 \x01(\x04R\bmaxSteps\x12'\n" +
+	"\x0fallow_recursion\x18\x04 \x01(\bR\x0eallowRecursion\x12O\n" +
+	"\ftest_vectors\x18\x05 \x03(\v2,.buildbarn.configuration.starlark.TestVectorR\vtestVectorsB\f\n" +
 	"\n" +
 	"definition\"y\n" +
 	"\n" +
