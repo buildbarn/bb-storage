@@ -144,15 +144,7 @@
           ] + [
             {
               name: 'Push container %s' % container,
-              // Keyless signing needs an OIDC identity token. These
-              // tokens are short-lived, so build the image first and
-              // only request the token right before signing.
-              run: |||
-                bazel build --stamp --config=sign --workspace_status_command="bash tools/workspace-status.sh" //cmd/%(container)s_container_push
-                export SIGSTORE_ID_TOKEN="$(curl -sSfL -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sigstore" | jq -r .value)"
-                bazel run --stamp --config=sign //cmd/%(container)s_container_push
-              ||| % { container: container },
-              shell: 'bash',
+              run: 'bazel run --stamp --config=sign //cmd/%s_container_push' % container,
               'if': 'matrix.host.upload',
             }
             for container in containers
