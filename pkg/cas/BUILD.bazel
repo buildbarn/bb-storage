@@ -5,7 +5,10 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "cas",
     srcs = [
+        "batching_chunk_writer.go",
         "chunk_bytes_reader.go",
+        "chunk_writer.go",
+        "chunk_writer_configuration.go",
         "find_missing.go",
         "get_bytes.go",
         "get_reader.go",
@@ -17,6 +20,7 @@ go_library(
         "read_info.go",
         "reader_putter.go",
         "replicator.go",
+        "serial_chunk_writer.go",
         "stream_reader.go",
     ],
     importpath = "github.com/buildbarn/bb-storage/pkg/cas",
@@ -27,6 +31,7 @@ go_library(
         "//pkg/capabilities",
         "//pkg/cas/reader",
         "//pkg/digest",
+        "//pkg/proto/configuration/blobstore",
         "//pkg/util",
         "@bazel_remote_apis//build/bazel/remote/execution/v2:remote_execution_go_proto",
         "@com_github_buildbarn_go_cdc//:go-cdc",
@@ -35,12 +40,14 @@ go_library(
         "@org_golang_google_protobuf//encoding/protowire",
         "@org_golang_google_protobuf//proto",
         "@org_golang_x_sync//errgroup",
+        "@org_golang_x_sync//semaphore",
     ],
 )
 
 go_test(
     name = "cas_test",
     srcs = [
+        "batching_chunk_writer_test.go",
         "empty_blob_test.go",
         "nested_blob_replicator_test.go",
         "reader_putter_test.go",
