@@ -186,7 +186,6 @@ func NewFunctionFromConfiguration(
 	group program.Group,
 	clock clock.Clock,
 ) (*Function, error) {
-
 	switch v := config.GetDefinition().(type) {
 	case *pb.Function_Code:
 		testVectors, err := fromProtoTestVectors(config.TestVectors)
@@ -199,7 +198,6 @@ func NewFunctionFromConfiguration(
 	default:
 		return nil, status.Error(codes.InvalidArgument, "unsupported definition")
 	}
-
 }
 
 func readFile(filepath string) (string, error) {
@@ -215,7 +213,6 @@ func initialiseFunctionFromFilepath(
 	group program.Group,
 	clock clock.Clock,
 ) (*Function, error) {
-
 	filepath := config.GetFilepath()
 	code, err := readFile(filepath)
 	if err != nil {

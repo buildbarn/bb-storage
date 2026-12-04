@@ -86,7 +86,7 @@ func fromProtoTestVectors(testVectors []*pb.TestVector) ([]TestVector, error) {
 		for n, a := range t.GetArgs() {
 			arg, err := fromProtoValue(a)
 			if err != nil {
-				return nil, util.StatusWrapfWithCode(err, codes.InvalidArgument, "Invalid argument %d", n)
+				return nil, util.StatusWrapfWithCode(err, codes.InvalidArgument, "Test vector %d: Invalid argument %d", i, n)
 			}
 			// Value is frozen to prevent mutation over multiple test runs
 			arg.Freeze()
@@ -94,7 +94,7 @@ func fromProtoTestVectors(testVectors []*pb.TestVector) ([]TestVector, error) {
 		}
 		expected, err := fromProtoValue(t.GetExpectedOutput())
 		if err != nil {
-			return nil, util.StatusWrapWithCode(err, codes.InvalidArgument, "Invalid expected output")
+			return nil, util.StatusWrapfWithCode(err, codes.InvalidArgument, "Test vector %d: Invalid expected output", i)
 		}
 		expected.Freeze()
 		result[i] = TestVector{

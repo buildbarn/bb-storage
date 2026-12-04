@@ -3,6 +3,8 @@ package starlark_test
 import (
 	"math"
 	"math/big"
+	"os"
+	"path/filepath"
 	"testing"
 
 	pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/starlark"
@@ -13,6 +15,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 const addScript = `
@@ -150,7 +153,7 @@ var newFunctionCases = []struct {
 func TestNewFunction(t *testing.T) {
 	for _, c := range newFunctionCases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := starlark.NewFunction(c.functionName, c.script, c.maxSteps, false)
+			_, err := starlark.NewFunction(c.functionName, c.script, c.maxSteps, false, nil)
 			requireStatus(t, c.wantErr, c.wantPrefix, err)
 			if c.wantErrContains != "" {
 				require.ErrorContains(t, err, c.wantErrContains)
@@ -277,7 +280,7 @@ var callCases = []struct {
 func TestFunctionCall(t *testing.T) {
 	for _, c := range callCases {
 		t.Run(c.name, func(t *testing.T) {
-			function, err := starlark.NewFunction(c.functionName, c.script, c.maxSteps, c.recursion)
+			function, err := starlark.NewFunction(c.functionName, c.script, c.maxSteps, c.recursion, nil)
 			require.NoError(t, err)
 
 			for range max(c.repeat, 1) {
@@ -414,7 +417,7 @@ var rawCallCases = []struct {
 func TestFunctionRawCall(t *testing.T) {
 	for _, c := range rawCallCases {
 		t.Run(c.name, func(t *testing.T) {
-			function, err := starlark.NewFunction(c.functionName, c.script, 0, false)
+			function, err := starlark.NewFunction(c.functionName, c.script, 0, false, nil)
 			require.NoError(t, err)
 
 			starlarkResult, err := function.RawCall(c.starlarkArgs...)
@@ -452,7 +455,7 @@ var configurationCases = []struct {
 		name: "PassingTestVectors",
 		json: `{
 		"name": "add",
-		"definition": "def add(a, b):\n  return a + b",
+		"code": "def add(a, b):\n  return a + b",
 		"testVectors": [
 			{"args": [2, 3], "expectedOutput": 5},
 			{"args": ["foo", "bar"], "expectedOutput": "foobar"},
@@ -464,7 +467,7 @@ var configurationCases = []struct {
 		name: "PassingTestVectorsWithContainersAndBooleans",
 		json: `{
 		"name": "lookup",
-		"definition": "def lookup(d, k):\n  return d[k]",
+		"code": "def lookup(d, k):\n  return d[k]",
 		"testVectors": [
 			{"args": [{"a": true, "b": false}, "a"], "expectedOutput": true},
 			{"args": [{"a": {"b": [1]}}, "a"], "expectedOutput": {"b": [1]}}
@@ -475,7 +478,7 @@ var configurationCases = []struct {
 		name: "PassingTestVectorsWithNone",
 		json: `{
 		"name": "identity",
-		"definition": "def identity(x):\n  return x",
+		"code": "def identity(x):\n  return x",
 		"testVectors": [
 			{"args": [null], "expectedOutput": null},
 			{"args": [[null, 1]], "expectedOutput": [null, 1]},
@@ -487,7 +490,7 @@ var configurationCases = []struct {
 		name: "FailingTestVectorWithNone",
 		json: `{
 		"name": "identity",
-		"definition": "def identity(x):\n  return x",
+		"code": "def identity(x):\n  return x",
 		"testVectors": [
 			{"args": [0], "expectedOutput": null}
 		]
@@ -498,7 +501,7 @@ var configurationCases = []struct {
 		name: "MissingExpectedOutput",
 		json: `{
 		"name": "identity",
-		"definition": "def identity(x):\n  return x",
+		"code": "def identity(x):\n  return x",
 		"testVectors": [
 			{"args": [null]}
 		]
@@ -510,7 +513,7 @@ var configurationCases = []struct {
 		name: "FailingTestVector",
 		json: `{
 		"name": "add",
-		"definition": "def add(a, b):\n  return a + b",
+		"code": "def add(a, b):\n  return a + b",
 		"testVectors": [
 			{"args": [2, 3], "expectedOutput": 5},
 			{"args": [2, 3], "expectedOutput": 6}
@@ -522,7 +525,7 @@ var configurationCases = []struct {
 		name: "PassingTestVectorsWithFloats",
 		json: `{
 		"name": "half",
-		"definition": "def half(x):\n  return x / 2",
+		"code": "def half(x):\n  return x / 2",
 		"testVectors": [
 			{"args": [3], "expectedOutput": 1.5},
 			{"args": [2.5], "expectedOutput": 1.25},
@@ -534,7 +537,7 @@ var configurationCases = []struct {
 		name: "UnsupportedValue",
 		json: `{
 		"name": "add",
-		"definition": "def add(a, b):\n  return a + b",
+		"code": "def add(a, b):\n  return a + b",
 		"testVectors": [
 			{"args": [9007199254740993, 3], "expectedOutput": 4}
 		]
@@ -542,13 +545,125 @@ var configurationCases = []struct {
 		wantErr:    status.Error(codes.InvalidArgument, "Test vector 0: Invalid argument 0: "),
 		wantPrefix: true,
 	},
+	{
+		name:       "MissingDefinition",
+		json:       `{"name": "add"}`,
+		wantErr:    status.Error(codes.InvalidArgument, "unsupported definition"),
+		wantPrefix: true,
+	},
+	{
+		name: "FailingTestVectorCall",
+		json: `{
+		"name": "add",
+		"code": "def add(a, b):\n  return a + b",
+		"testVectors": [
+			{"args": [2, 3], "expectedOutput": 5},
+			{"args": [2, "3"], "expectedOutput": 5}
+		]
+	}`,
+		wantErr:    status.Error(codes.FailedPrecondition, "Test vector 1: Failed to call function: "),
+		wantPrefix: true,
+	},
+	{
+		name: "TestVectorMutatingArgument",
+		json: `{
+		"name": "grow",
+		"code": "def grow(x):\n  x.append(0)\n  return len(x)",
+		"testVectors": [
+			{"args": [[]], "expectedOutput": 1}
+		]
+	}`,
+		wantErr:    status.Error(codes.FailedPrecondition, "Test vector 0: Failed to call function: append: cannot append to frozen list"),
+		wantPrefix: true,
+	},
 }
 
 func TestNewFunctionFromConfiguration(t *testing.T) {
 	for _, c := range configurationCases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := starlark.NewFunctionFromConfiguration(newConfiguration(t, c.json))
+			_, err := starlark.NewFunctionFromConfiguration(newConfiguration(t, c.json), nil, nil)
 			requireStatus(t, c.wantErr, c.wantPrefix, err)
+		})
+	}
+}
+
+// Scripts used by the tests that load a function from a file. They only
+// differ in the number that is added to the argument.
+const (
+	addOneScript    = "def f(x):\n  return x + 1\n"
+	addTwoScript    = "def f(x):\n  return x + 2\n"
+	addThreeScript  = "def f(x):\n  return x + 3\n"
+	syntaxErrorFile = "def f(:\n"
+	wrongNameScript = "def g(x):\n  return x\n"
+	recursiveScript = "def f(x):\n  return 0 if x == 0 else 1 + f(x - 1)\n"
+)
+
+// newFileConfiguration returns a configuration of a function named "f"
+// that is loaded from a file.
+func newFileConfiguration(path string, testVectors ...*pb.TestVector) *pb.Function {
+	return &pb.Function{
+		Name:        "f",
+		Definition:  &pb.Function_Filepath{Filepath: path},
+		TestVectors: testVectors,
+	}
+}
+
+// newNumberTestVector returns a test vector with a single numeric
+// argument and result.
+func newNumberTestVector(goArg, goWant float64) *pb.TestVector {
+	return &pb.TestVector{
+		Args:           []*structpb.Value{structpb.NewNumberValue(goArg)},
+		ExpectedOutput: structpb.NewNumberValue(goWant),
+	}
+}
+
+// fileErrorCases holds files from which a function cannot be created. A
+// nil script means that the file does not exist.
+var fileErrorCases = []struct {
+	name        string
+	script      []byte
+	testVectors []*pb.TestVector
+	wantCode    codes.Code
+	wantErr     string
+}{
+	{
+		name:     "NonexistentFile",
+		wantCode: codes.Unknown,
+		wantErr:  "Failed to read ",
+	},
+	{
+		name:     "SyntaxError",
+		script:   []byte(syntaxErrorFile),
+		wantCode: codes.InvalidArgument,
+		wantErr:  "Failed to load script: ",
+	},
+	{
+		name:     "WrongName",
+		script:   []byte(wrongNameScript),
+		wantCode: codes.FailedPrecondition,
+		wantErr:  "Invalid source code: ",
+	},
+	{
+		name:        "FailingTestVector",
+		script:      []byte(addTwoScript),
+		testVectors: []*pb.TestVector{newNumberTestVector(1, 2)},
+		wantCode:    codes.FailedPrecondition,
+		wantErr:     "Test vector 0: Expected output 2, got 3",
+	},
+}
+
+func TestNewFunctionFromFileErrors(t *testing.T) {
+	for _, c := range fileErrorCases {
+		t.Run(c.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "f.star")
+			if c.script != nil {
+				require.NoError(t, os.WriteFile(path, c.script, 0o644))
+			}
+
+			// No reloading is set up on failure, so neither a
+			// program group nor a clock is needed.
+			_, err := starlark.NewFunctionFromConfiguration(newFileConfiguration(path, c.testVectors...), nil, nil)
+			testutil.RequirePrefixedStatus(t, status.Error(c.wantCode, c.wantErr), err)
 		})
 	}
 }
