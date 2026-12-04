@@ -188,7 +188,7 @@ func (nc *simpleNestedBlobAccessCreator[T]) newNestedBlobAccessBare(configuratio
 			var blockDevice blockdevice.BlockDevice
 			var sectorCount int64
 			var err error
-			blockDevice, sectorSizeBytes, sectorCount, err = blockdevice.NewBlockDeviceFromConfiguration(
+			blockDevice, sectorSizeBytes, sectorCount, err = blockdevice.NewBlockDeviceFromConfigurationWithReadAhead(
 				blocksOnBlockDevice.Source,
 				persistent == nil,
 			)

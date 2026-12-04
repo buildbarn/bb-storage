@@ -59,7 +59,7 @@ func NewHashMapFromConfiguration[TKey comparable, TValue, TExpirationData any](
 		recordCount = backendConfiguration.InMemory.Entries
 		recordArray = recordArrayFactory.NewInMemoryRecordArray(int(recordCount))
 	case *configuration_pb.HashMapConfiguration_OnBlockDevice:
-		blockDevice, sectorSizeBytes, sectorCount, err := blockdevice.NewBlockDeviceFromConfiguration(
+		blockDevice, sectorSizeBytes, sectorCount, err := blockdevice.NewBlockDeviceFromConfigurationWithoutReadAhead(
 			backendConfiguration.OnBlockDevice,
 			/* mayZeroInitialize = */ !persistent,
 		)
