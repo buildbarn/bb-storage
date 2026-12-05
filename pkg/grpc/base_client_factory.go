@@ -49,9 +49,20 @@ func NewBaseClientFactory(
 	}
 }
 
-func newClientDialOptionsFromTLSConfig(tlsConfig *tls.Config) ([]grpc.DialOption, error) {
+func newClientDialOptionsFromTLSConfig(tlsConfig *tls.Config, rotatingRootCAs *util.RotatingCertPool) ([]grpc.DialOption, error) {
 	if tlsConfig == nil {
 		return []grpc.DialOption{grpc.WithInsecure()}, nil
+	}
+
+	var rootOptions advancedtls.RootCertificateOptions
+	if rotatingRootCAs != nil {
+		rootOptions.GetRootCertificates = func(*advancedtls.ConnectionInfo) (*advancedtls.RootCertificates, error) {
+			return &advancedtls.RootCertificates{
+				TrustCerts: rotatingRootCAs.GetCertPool(),
+			}, nil
+		}
+	} else {
+		rootOptions.RootCertificates = tlsConfig.RootCAs
 	}
 
 	opts := advancedtls.Options{
@@ -61,9 +72,7 @@ func newClientDialOptionsFromTLSConfig(tlsConfig *tls.Config) ([]grpc.DialOption
 		IdentityOptions: advancedtls.IdentityCertificateOptions{
 			GetIdentityCertificatesForClient: tlsConfig.GetClientCertificate,
 		},
-		RootOptions: advancedtls.RootCertificateOptions{
-			RootCertificates: tlsConfig.RootCAs,
-		},
+		RootOptions: rootOptions,
 	}
 	// advancedtls checks MinTLSVersion > MaxTLSVersion before applying
 	// defaults:
@@ -103,11 +112,11 @@ func (cf baseClientFactory) NewClientFromConfiguration(config *configuration.Cli
 	}
 
 	// Optional: TLS.
-	tlsConfig, err := util.NewTLSConfigFromClientConfiguration(config.Tls)
+	tlsConfig, rotatingRootCAs, rootCARefreshInterval, err := util.NewTLSConfigAndRotatingRootCAsFromClientConfiguration(config.Tls)
 	if err != nil {
 		return nil, util.StatusWrap(err, "Failed to create TLS configuration")
 	}
-	tlsDialOpts, err := newClientDialOptionsFromTLSConfig(tlsConfig)
+	tlsDialOpts, err := newClientDialOptionsFromTLSConfig(tlsConfig, rotatingRootCAs)
 	if err != nil {
 		return nil, util.StatusWrap(err, "Failed to convert TLS configuration")
 	}
@@ -226,6 +235,13 @@ func (cf baseClientFactory) NewClientFromConfiguration(config *configuration.Cli
 			dialOptions,
 			grpc.WithDefaultServiceConfig(string(serviceConfigJSON)),
 		)
+	}
+
+	if rotatingRootCAs != nil {
+		group.Go(func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
+			rotatingRootCAs.RefreshOnInterval(ctx, clock.SystemClock, rootCARefreshInterval)
+			return nil
+		})
 	}
 
 	dialOptions = append(
