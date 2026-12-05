@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "client_certificate_verifier.go",
         "configuration.go",
+        "server_certificate_verifier.go",
     ],
     importpath = "github.com/buildbarn/bb-storage/pkg/x509",
     visibility = ["//visibility:public"],
@@ -13,6 +14,7 @@ go_library(
         "//pkg/clock",
         "//pkg/jmespath",
         "//pkg/program",
+        "//pkg/proto/configuration/tls",
         "//pkg/proto/configuration/x509",
         "//pkg/util",
         "@org_golang_google_grpc//codes",
@@ -22,18 +24,26 @@ go_library(
 
 go_test(
     name = "x509_test",
-    srcs = ["client_certificate_verifier_test.go"],
+    srcs = [
+        "client_certificate_verifier_test.go",
+        "server_certificate_verifier_test.go",
+    ],
     deps = [
         ":x509",
         "//internal/mock",
         "//pkg/auth",
         "//pkg/jmespath",
+        "//pkg/program",
         "//pkg/proto/auth",
+        "//pkg/proto/configuration/jmespath",
+        "//pkg/proto/configuration/tls",
+        "//pkg/proto/configuration/x509",
         "//pkg/testutil",
         "//pkg/util",
         "@com_github_stretchr_testify//require",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//types/known/durationpb",
         "@org_golang_google_protobuf//types/known/structpb",
         "@org_uber_go_mock//gomock",
     ],
