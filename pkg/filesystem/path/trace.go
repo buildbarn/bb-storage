@@ -68,14 +68,18 @@ func (t *Trace) GetWindowsString(format WindowsPathFormat) (string, error) {
 	return sb.String(), nil
 }
 
-// ToList returns the pathname components contained in the trace to a list.
-func (t *Trace) ToList() []Component {
+// ToForwardPath returns the pathname components contained in the
+// trace as a ForwardPath.
+func (t *Trace) ToForwardPath() ForwardPath {
 	count := 0
 	for tCount := t; tCount != nil; tCount = tCount.parent {
 		count++
 	}
+	if count == 0 {
+		return nil
+	}
 
-	components := make([]Component, count)
+	components := make(ForwardPath, count)
 	for count > 0 {
 		count--
 		components[count] = t.component
