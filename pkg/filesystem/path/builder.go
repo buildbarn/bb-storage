@@ -446,5 +446,5 @@ func (rp builderRelativeParser) ParseFirstComponent(componentWalker ComponentWal
 	if err != nil || r == nil {
 		return nil, nil, err
 	}
-	return r, nil, nil
+	return *r, nil, nil
 }

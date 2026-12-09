@@ -146,5 +146,5 @@ func (rp relativePathRelativeParser) ParseFirstComponent(componentWalker Compone
 	if err != nil || r == nil {
 		return nil, nil, err
 	}
-	return r, nil, nil
+	return *r, nil, nil
 }

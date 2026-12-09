@@ -90,4 +90,24 @@ func TestRelativePath(t *testing.T) {
 			path.NewRelativeScopeWalker(dirX),
 		))
 	})
+
+	t.Run("ResolveTerminalSymlink", func(t *testing.T) {
+		// If the final component is a symbolic link, resolution
+		// should continue at its target.
+		ctrl := gomock.NewController(t)
+		dirX := mock.NewMockComponentWalker(ctrl)
+		dirX.EXPECT().OnUp().Return(dirX, nil)
+		scopeWalker := mock.NewMockScopeWalker(ctrl)
+		dirX.EXPECT().OnTerminal(path.MustNewComponent("a")).Return(&path.GotSymlink{
+			Parent: scopeWalker,
+			Target: path.UNIXFormat.NewParser("b"),
+		}, nil)
+		dirY := mock.NewMockComponentWalker(ctrl)
+		scopeWalker.EXPECT().OnRelative().Return(dirY, nil)
+		dirY.EXPECT().OnTerminal(path.MustNewComponent("b"))
+		require.NoError(t, path.Resolve(
+			path.NewRelativePath(1, newTestForwardPath("a")),
+			path.NewRelativeScopeWalker(dirX),
+		))
+	})
 }

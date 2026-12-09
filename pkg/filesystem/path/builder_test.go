@@ -392,6 +392,27 @@ func TestBuilder(t *testing.T) {
 		require.Equal(t, "C:\\world", mustGetWindowsString(builder1))
 	})
 
+	t.Run("ResolveTerminalSymlink", func(t *testing.T) {
+		// If the final component of a Builder is a symbolic
+		// link, resolution should continue at its target.
+		p, s := path.EmptyBuilder.Join(path.VoidScopeWalker)
+		require.NoError(t, path.Resolve(path.UNIXFormat.NewParser("a/b"), s))
+
+		dirX := mock.NewMockComponentWalker(ctrl)
+		dirA := mock.NewMockComponentWalker(ctrl)
+		dirX.EXPECT().OnDirectory(path.MustNewComponent("a")).
+			Return(path.GotDirectory{Child: dirA}, nil)
+		scopeWalker := mock.NewMockScopeWalker(ctrl)
+		dirA.EXPECT().OnTerminal(path.MustNewComponent("b")).Return(&path.GotSymlink{
+			Parent: scopeWalker,
+			Target: path.UNIXFormat.NewParser("c"),
+		}, nil)
+		dirY := mock.NewMockComponentWalker(ctrl)
+		scopeWalker.EXPECT().OnRelative().Return(dirY, nil)
+		dirY.EXPECT().OnTerminal(path.MustNewComponent("c"))
+		require.NoError(t, path.Resolve(p, path.NewRelativeScopeWalker(dirX)))
+	})
+
 	t.Run("UNCShareInvoke", func(t *testing.T) {
 		scopeWalker := mock.NewMockScopeWalker(ctrl)
 		componentWalker := mock.NewMockComponentWalker(ctrl)
