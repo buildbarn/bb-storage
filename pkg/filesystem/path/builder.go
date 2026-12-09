@@ -229,6 +229,62 @@ func (b *Builder) Join(scopeWalker ScopeWalker) (*Builder, ScopeWalker) {
 	return &newB, newB.getScopeWalker(scopeWalker)
 }
 
+// StripTrailingSlash returns a copy of the path that does not have a
+// trailing slash. Paths that don't contain any filenames (e.g., "/" and
+// ".") are returned as is, as these always refer to a directory.
+func (b *Builder) StripTrailingSlash() *Builder {
+	newB := *b
+	newB.components = append([]string(nil), b.components...)
+	if len(newB.components) > 0 {
+		newB.suffix = ""
+	}
+	return &newB
+}
+
+// RelativeToReversible returns a relative path that needs to be
+// traversed to get from directory base to the location of the path.
+//
+// It is assumed that base resides in the same scope as the path. If the
+// path is relative, base is interpreted as being relative to the same
+// directory. If the path is absolute, base is interpreted as being
+// relative to the root directory of the path, which may be the root
+// directory of a drive letter or UNC share. This means that this
+// function can never fail. The trailing slash of the path is preserved.
+//
+// Components of base following the common prefix of both paths are
+// replaced by ".." components. This is only correct if these components
+// are reversible, meaning that they are directories and not symbolic
+// links. ".." components contained in the path are never part of the
+// common prefix.
+func (b *Builder) RelativeToReversible(base ForwardPath) *Builder {
+	matchingCount := 0
+	for matchingCount < len(b.components) && matchingCount < len(base.components) && b.components[matchingCount] == base.components[matchingCount].String() {
+		matchingCount++
+	}
+
+	up := len(base.components) - matchingCount
+	components := make([]string, 0, up+len(b.components)-matchingCount)
+	for i := 0; i < up; i++ {
+		components = append(components, "..")
+	}
+	components = append(components, b.components[matchingCount:]...)
+
+	newB := &Builder{
+		components: components,
+		// Components that were reversible in the original
+		// path remain reversible. The ".." components that
+		// were added are not.
+		firstReversibleIndex: up + max(b.firstReversibleIndex-matchingCount, 0),
+		suffix:               b.suffix,
+	}
+	if len(components) == 0 {
+		newB.suffix = "."
+	} else if components[len(components)-1] == ".." {
+		newB.suffix = ""
+	}
+	return newB
+}
+
 type buildingScopeWalker struct {
 	base ScopeWalker
 	b    *Builder

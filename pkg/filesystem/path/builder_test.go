@@ -557,3 +557,135 @@ func TestBuilder(t *testing.T) {
 		})
 	})
 }
+
+func TestBuilderRelativeToReversible(t *testing.T) {
+	newBuilder := func(p path.Parser) *path.Builder {
+		b, scopeWalker := path.EmptyBuilder.Join(path.VoidScopeWalker)
+		if err := path.Resolve(p, scopeWalker); err != nil {
+			panic(err)
+		}
+		return b
+	}
+
+	t.Run("UNIX", func(t *testing.T) {
+		for _, testCase := range []struct {
+			path     string
+			base     string
+			expected string
+		}{
+			{".", ".", "."},
+			{"a/b/c", "a", "b/c"},
+			{"a/b/c/", "a", "b/c/"},
+			{"a/b", "a/b", "."},
+			{"a/b/", "a/b", "."},
+			{"a", "a/b/c", "../.."},
+			{"x/y", "a/b", "../../x/y"},
+			{"x/y/", "a/b", "../../x/y/"},
+			{"../x", "a", "../../x"},
+			{"a/../x", "a", "../x"},
+			{"a/../x", "b", "../a/../x"},
+			{"a/..", "a/b", "../.."},
+			{"/usr/lib", "usr/bin", "../lib"},
+			{"/usr/lib/", "usr/bin", "../lib/"},
+			{"/", "a/b", "../.."},
+			{"/", ".", "."},
+		} {
+			b := newBuilder(path.UNIXFormat.NewParser(testCase.path))
+			require.Equal(
+				t,
+				testCase.expected,
+				b.RelativeToReversible(mustParseForwardPath(testCase.base)).GetUNIXString(),
+				testCase,
+			)
+		}
+	})
+
+	t.Run("Windows", func(t *testing.T) {
+		for _, testCase := range []struct {
+			path     string
+			base     string
+			expected string
+		}{
+			{"C:\\a\\b\\x", "a/c", "..\\b\\x"},
+			{"\\\\server\\share\\a\\x", "a", "x"},
+		} {
+			b := newBuilder(path.WindowsFormat.NewParser(testCase.path))
+			require.Equal(
+				t,
+				testCase.expected,
+				mustGetWindowsString(b.RelativeToReversible(mustParseForwardPath(testCase.base))),
+				testCase,
+			)
+		}
+	})
+
+	t.Run("Reversibility", func(t *testing.T) {
+		// Components that were reversible in the original path
+		// should remain reversible. The ".." components that
+		// were added should not be.
+		b1, scopeWalker := path.EmptyBuilder.Join(path.NewRelativeScopeWalker(path.ReversibleVoidComponentWalker))
+		require.NoError(t, path.Resolve(path.UNIXFormat.NewParser("a/b/c/"), scopeWalker))
+		b2, scopeWalker := b1.RelativeToReversible(mustParseForwardPath("a/x")).Join(path.VoidScopeWalker)
+		require.NoError(t, path.Resolve(path.UNIXFormat.NewParser("../../.."), scopeWalker))
+		require.Equal(t, "../..", b2.GetUNIXString())
+	})
+
+	t.Run("Chroot", func(t *testing.T) {
+		// Builder.RelativeToReversible() can be used to compute
+		// the target of a symbolic link located in directory d,
+		// where the target is resolved as if d's root directory
+		// were the root directory of the file system. This
+		// means that ".." components that are applied against
+		// the root directory are discarded.
+		for _, testCase := range []struct {
+			d        string
+			target   string
+			expected string
+		}{
+			{"usr/bin", "/etc/alternatives/java", "../../etc/alternatives/java"},
+			{"usr/bin", "../lib/libfoo.so", "../lib/libfoo.so"},
+			{"bin", "../../foo", "../foo"},
+			{".", "../..", "."},
+			{"a/b", "/", "../.."},
+			{"d", "a/../../b", "a/../../b"},
+			{"usr/bin", "/etc/foo/", "../../etc/foo/"},
+			{"etc/foo", "/etc/x", "../x"},
+			{"a", "/a/b/../c", "b/../c"},
+		} {
+			// Resolve d with a trailing slash. Otherwise its
+			// final component is resolved through
+			// OnTerminal(), causing Builder to consider it
+			// non-reversible.
+			d := mustParseForwardPath(testCase.d)
+			dWithTrailingSlash, _ := d.Join(path.VoidComponentWalker)
+			b1, scopeWalker := path.RootBuilder.Join(path.NewRelativeScopeWalker(path.ReversibleVoidComponentWalker))
+			require.NoError(t, path.Resolve(*dWithTrailingSlash, scopeWalker))
+			b2, scopeWalker := b1.Join(path.VoidScopeWalker)
+			require.NoError(t, path.Resolve(path.UNIXFormat.NewParser(testCase.target), scopeWalker))
+			require.Equal(t, testCase.expected, b2.RelativeToReversible(d).GetUNIXString(), testCase)
+		}
+	})
+}
+
+func TestBuilderStripTrailingSlash(t *testing.T) {
+	for _, testCase := range []struct {
+		path     string
+		original string
+		stripped string
+	}{
+		{".", ".", "."},
+		{"/", "/", "/"},
+		{"a", "a", "a"},
+		{"a/", "a/", "a"},
+		{"/a/b/", "/a/b/", "/a/b"},
+		{"../", "..", ".."},
+		{"a/../", "a/..", "a/.."},
+	} {
+		b, scopeWalker := path.EmptyBuilder.Join(path.VoidScopeWalker)
+		require.NoError(t, path.Resolve(path.UNIXFormat.NewParser(testCase.path), scopeWalker))
+		require.Equal(t, testCase.stripped, b.StripTrailingSlash().GetUNIXString(), testCase.path)
+
+		// The original path should be left intact.
+		require.Equal(t, testCase.original, b.GetUNIXString(), testCase.path)
+	}
+}
