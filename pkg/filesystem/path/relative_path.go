@@ -5,7 +5,8 @@ import (
 )
 
 // RelativePath is a normalized relative path. It consists of zero or
-// more ".." components, followed by a ForwardPath.
+// more ".." components, followed by a ForwardPath. As ForwardPath keeps
+// track of trailing slashes, so does RelativePath.
 //
 // RelativePath can be used to construct the target of a symbolic link
 // that refers to another location within the same directory hierarchy,
@@ -45,6 +46,13 @@ func (p RelativePath) GetDown() ForwardPath {
 	return p.down
 }
 
+// StripTrailingSlash returns a copy of the path that does not have a
+// trailing slash.
+func (p RelativePath) StripTrailingSlash() RelativePath {
+	p.down = p.down.StripTrailingSlash()
+	return p
+}
+
 func (p RelativePath) writeToStringBuilder(separator byte, sb *strings.Builder) {
 	for i := 0; i < p.up; i++ {
 		if i > 0 {
@@ -52,7 +60,7 @@ func (p RelativePath) writeToStringBuilder(separator byte, sb *strings.Builder) 
 		}
 		sb.WriteString("..")
 	}
-	if len(p.down) > 0 {
+	if len(p.down.components) > 0 {
 		if p.up > 0 {
 			sb.WriteByte(separator)
 		}
@@ -63,7 +71,7 @@ func (p RelativePath) writeToStringBuilder(separator byte, sb *strings.Builder) 
 // GetUNIXString returns a string representation of the path for use on
 // UNIX-like operating systems.
 func (p RelativePath) GetUNIXString() string {
-	if p.up == 0 && len(p.down) == 0 {
+	if p.up == 0 && len(p.down.components) == 0 {
 		return "."
 	}
 	var sb strings.Builder
@@ -74,7 +82,7 @@ func (p RelativePath) GetUNIXString() string {
 // GetWindowsString returns a string representation of the path for use
 // on Windows.
 func (p RelativePath) GetWindowsString(format WindowsPathFormat) (string, error) {
-	if p.up == 0 && len(p.down) == 0 {
+	if p.up == 0 && len(p.down.components) == 0 {
 		return ".", nil
 	}
 	if err := p.down.validateWindowsComponents(); err != nil {
@@ -93,12 +101,20 @@ func (p RelativePath) ParseScope(scopeWalker ScopeWalker) (next ComponentWalker,
 	if err != nil {
 		return nil, nil, err
 	}
-	return next, relativePathRelativeParser(p), nil
+	return next, relativePathRelativeParser{
+		up:            p.up,
+		down:          p.down.components,
+		trailingSlash: p.down.trailingSlash,
+	}, nil
 }
 
 // relativePathRelativeParser is an implementation of RelativeParser
 // that is backed by the contents of a RelativePath.
-type relativePathRelativeParser RelativePath
+type relativePathRelativeParser struct {
+	up            int
+	down          []Component
+	trailingSlash bool
+}
 
 func (rp relativePathRelativeParser) ParseFirstComponent(componentWalker ComponentWalker, mustBeDirectory bool) (next GotDirectoryOrSymlink, remainder RelativeParser, err error) {
 	if rp.up > 0 {
@@ -107,8 +123,9 @@ func (rp relativePathRelativeParser) ParseFirstComponent(componentWalker Compone
 			return nil, nil, err
 		}
 		return GotDirectory{Child: parent}, relativePathRelativeParser{
-			up:   rp.up - 1,
-			down: rp.down,
+			up:            rp.up - 1,
+			down:          rp.down,
+			trailingSlash: rp.trailingSlash,
 		}, nil
 	}
 
@@ -117,9 +134,12 @@ func (rp relativePathRelativeParser) ParseFirstComponent(componentWalker Compone
 		return GotDirectory{Child: componentWalker}, nil, nil
 	}
 	name := rp.down[0]
-	if len(rp.down) > 1 || mustBeDirectory {
+	if len(rp.down) > 1 || rp.trailingSlash || mustBeDirectory {
 		r, err := componentWalker.OnDirectory(name)
-		return r, relativePathRelativeParser{down: rp.down[1:]}, err
+		return r, relativePathRelativeParser{
+			down:          rp.down[1:],
+			trailingSlash: rp.trailingSlash,
+		}, err
 	}
 
 	r, err := componentWalker.OnTerminal(name)

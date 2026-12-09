@@ -66,24 +66,24 @@ func TestTrace(t *testing.T) {
 
 	t.Run("ToForwardPath", func(t *testing.T) {
 		var p1 *path.Trace
-		require.Empty(t, p1.ToForwardPath())
+		require.Equal(t, path.ForwardPath{}, p1.ToForwardPath())
 
 		p2 := p1.Append(path.MustNewComponent("a"))
-		require.Equal(t, path.ForwardPath{
+		require.Equal(t, path.NewForwardPath(
 			path.MustNewComponent("a"),
-		}, p2.ToForwardPath())
+		), p2.ToForwardPath())
 
 		p3 := p2.Append(path.MustNewComponent("b"))
-		require.Equal(t, path.ForwardPath{
+		require.Equal(t, path.NewForwardPath(
 			path.MustNewComponent("a"),
 			path.MustNewComponent("b"),
-		}, p3.ToForwardPath())
+		), p3.ToForwardPath())
 
 		p4 := p3.Append(path.MustNewComponent("c"))
-		require.Equal(t, path.ForwardPath{
+		require.Equal(t, path.NewForwardPath(
 			path.MustNewComponent("a"),
 			path.MustNewComponent("b"),
 			path.MustNewComponent("c"),
-		}, p4.ToForwardPath())
+		), p4.ToForwardPath())
 	})
 }
