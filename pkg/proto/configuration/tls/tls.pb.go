@@ -22,6 +22,52 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type ServerConfiguration_MinimumTLSVersion int32
+
+const (
+	ServerConfiguration_TLS_VERSION_1_2 ServerConfiguration_MinimumTLSVersion = 0
+	ServerConfiguration_TLS_VERSION_1_3 ServerConfiguration_MinimumTLSVersion = 1
+)
+
+// Enum value maps for ServerConfiguration_MinimumTLSVersion.
+var (
+	ServerConfiguration_MinimumTLSVersion_name = map[int32]string{
+		0: "TLS_VERSION_1_2",
+		1: "TLS_VERSION_1_3",
+	}
+	ServerConfiguration_MinimumTLSVersion_value = map[string]int32{
+		"TLS_VERSION_1_2": 0,
+		"TLS_VERSION_1_3": 1,
+	}
+)
+
+func (x ServerConfiguration_MinimumTLSVersion) Enum() *ServerConfiguration_MinimumTLSVersion {
+	p := new(ServerConfiguration_MinimumTLSVersion)
+	*p = x
+	return p
+}
+
+func (x ServerConfiguration_MinimumTLSVersion) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ServerConfiguration_MinimumTLSVersion) Descriptor() protoreflect.EnumDescriptor {
+	return file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_enumTypes[0].Descriptor()
+}
+
+func (ServerConfiguration_MinimumTLSVersion) Type() protoreflect.EnumType {
+	return &file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_enumTypes[0]
+}
+
+func (x ServerConfiguration_MinimumTLSVersion) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ServerConfiguration_MinimumTLSVersion.Descriptor instead.
+func (ServerConfiguration_MinimumTLSVersion) EnumDescriptor() ([]byte, []int) {
+	return file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_rawDescGZIP(), []int{1, 0}
+}
+
 type ClientConfiguration struct {
 	state                        protoimpl.MessageState `protogen:"open.v1"`
 	ServerCertificateAuthorities string                 `protobuf:"bytes,1,opt,name=server_certificate_authorities,json=serverCertificateAuthorities,proto3" json:"server_certificate_authorities,omitempty"`
@@ -91,11 +137,12 @@ func (x *ClientConfiguration) GetClientKeyPair() *X509KeyPair {
 }
 
 type ServerConfiguration struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	CipherSuites  []string               `protobuf:"bytes,3,rep,name=cipher_suites,json=cipherSuites,proto3" json:"cipher_suites,omitempty"`
-	ServerKeyPair *X509KeyPair           `protobuf:"bytes,4,opt,name=server_key_pair,json=serverKeyPair,proto3" json:"server_key_pair,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state             protoimpl.MessageState                `protogen:"open.v1"`
+	CipherSuites      []string                              `protobuf:"bytes,3,rep,name=cipher_suites,json=cipherSuites,proto3" json:"cipher_suites,omitempty"`
+	ServerKeyPair     *X509KeyPair                          `protobuf:"bytes,4,opt,name=server_key_pair,json=serverKeyPair,proto3" json:"server_key_pair,omitempty"`
+	MinimumTlsVersion ServerConfiguration_MinimumTLSVersion `protobuf:"varint,5,opt,name=minimum_tls_version,json=minimumTlsVersion,proto3,enum=buildbarn.configuration.tls.ServerConfiguration_MinimumTLSVersion" json:"minimum_tls_version,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ServerConfiguration) Reset() {
@@ -140,6 +187,13 @@ func (x *ServerConfiguration) GetServerKeyPair() *X509KeyPair {
 		return x.ServerKeyPair
 	}
 	return nil
+}
+
+func (x *ServerConfiguration) GetMinimumTlsVersion() ServerConfiguration_MinimumTLSVersion {
+	if x != nil {
+		return x.MinimumTlsVersion
+	}
+	return ServerConfiguration_TLS_VERSION_1_2
 }
 
 type X509KeyPair struct {
@@ -346,10 +400,14 @@ const file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto
 	"\rcipher_suites\x18\x04 \x03(\tR\fcipherSuites\x12\x1f\n" +
 	"\vserver_name\x18\x05 \x01(\tR\n" +
 	"serverName\x12P\n" +
-	"\x0fclient_key_pair\x18\x06 \x01(\v2(.buildbarn.configuration.tls.X509KeyPairR\rclientKeyPairJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04\"\x98\x01\n" +
+	"\x0fclient_key_pair\x18\x06 \x01(\v2(.buildbarn.configuration.tls.X509KeyPairR\rclientKeyPairJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04\"\xcb\x02\n" +
 	"\x13ServerConfiguration\x12#\n" +
 	"\rcipher_suites\x18\x03 \x03(\tR\fcipherSuites\x12P\n" +
-	"\x0fserver_key_pair\x18\x04 \x01(\v2(.buildbarn.configuration.tls.X509KeyPairR\rserverKeyPairJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03\"\x9e\x03\n" +
+	"\x0fserver_key_pair\x18\x04 \x01(\v2(.buildbarn.configuration.tls.X509KeyPairR\rserverKeyPair\x12r\n" +
+	"\x13minimum_tls_version\x18\x05 \x01(\x0e2B.buildbarn.configuration.tls.ServerConfiguration.MinimumTLSVersionR\x11minimumTlsVersion\"=\n" +
+	"\x11MinimumTLSVersion\x12\x13\n" +
+	"\x0fTLS_VERSION_1_2\x10\x00\x12\x13\n" +
+	"\x0fTLS_VERSION_1_3\x10\x01J\x04\b\x01\x10\x02J\x04\b\x02\x10\x03\"\x9e\x03\n" +
 	"\vX509KeyPair\x12I\n" +
 	"\x06inline\x18\x01 \x01(\v2/.buildbarn.configuration.tls.X509KeyPair.InlineH\x00R\x06inline\x12F\n" +
 	"\x05files\x18\x02 \x01(\v2..buildbarn.configuration.tls.X509KeyPair.FilesH\x00R\x05files\x1aK\n" +
@@ -376,26 +434,29 @@ func file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_
 	return file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_rawDescData
 }
 
+var file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_goTypes = []any{
-	(*ClientConfiguration)(nil), // 0: buildbarn.configuration.tls.ClientConfiguration
-	(*ServerConfiguration)(nil), // 1: buildbarn.configuration.tls.ServerConfiguration
-	(*X509KeyPair)(nil),         // 2: buildbarn.configuration.tls.X509KeyPair
-	(*X509KeyPair_Inline)(nil),  // 3: buildbarn.configuration.tls.X509KeyPair.Inline
-	(*X509KeyPair_Files)(nil),   // 4: buildbarn.configuration.tls.X509KeyPair.Files
-	(*durationpb.Duration)(nil), // 5: google.protobuf.Duration
+	(ServerConfiguration_MinimumTLSVersion)(0), // 0: buildbarn.configuration.tls.ServerConfiguration.MinimumTLSVersion
+	(*ClientConfiguration)(nil),                // 1: buildbarn.configuration.tls.ClientConfiguration
+	(*ServerConfiguration)(nil),                // 2: buildbarn.configuration.tls.ServerConfiguration
+	(*X509KeyPair)(nil),                        // 3: buildbarn.configuration.tls.X509KeyPair
+	(*X509KeyPair_Inline)(nil),                 // 4: buildbarn.configuration.tls.X509KeyPair.Inline
+	(*X509KeyPair_Files)(nil),                  // 5: buildbarn.configuration.tls.X509KeyPair.Files
+	(*durationpb.Duration)(nil),                // 6: google.protobuf.Duration
 }
 var file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_depIdxs = []int32{
-	2, // 0: buildbarn.configuration.tls.ClientConfiguration.client_key_pair:type_name -> buildbarn.configuration.tls.X509KeyPair
-	2, // 1: buildbarn.configuration.tls.ServerConfiguration.server_key_pair:type_name -> buildbarn.configuration.tls.X509KeyPair
-	3, // 2: buildbarn.configuration.tls.X509KeyPair.inline:type_name -> buildbarn.configuration.tls.X509KeyPair.Inline
-	4, // 3: buildbarn.configuration.tls.X509KeyPair.files:type_name -> buildbarn.configuration.tls.X509KeyPair.Files
-	5, // 4: buildbarn.configuration.tls.X509KeyPair.Files.refresh_interval:type_name -> google.protobuf.Duration
-	5, // [5:5] is the sub-list for method output_type
-	5, // [5:5] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	3, // 0: buildbarn.configuration.tls.ClientConfiguration.client_key_pair:type_name -> buildbarn.configuration.tls.X509KeyPair
+	3, // 1: buildbarn.configuration.tls.ServerConfiguration.server_key_pair:type_name -> buildbarn.configuration.tls.X509KeyPair
+	0, // 2: buildbarn.configuration.tls.ServerConfiguration.minimum_tls_version:type_name -> buildbarn.configuration.tls.ServerConfiguration.MinimumTLSVersion
+	4, // 3: buildbarn.configuration.tls.X509KeyPair.inline:type_name -> buildbarn.configuration.tls.X509KeyPair.Inline
+	5, // 4: buildbarn.configuration.tls.X509KeyPair.files:type_name -> buildbarn.configuration.tls.X509KeyPair.Files
+	6, // 5: buildbarn.configuration.tls.X509KeyPair.Files.refresh_interval:type_name -> google.protobuf.Duration
+	6, // [6:6] is the sub-list for method output_type
+	6, // [6:6] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_init() }
@@ -412,13 +473,14 @@ func file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_rawDesc), len(file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_rawDesc)),
-			NumEnums:      0,
+			NumEnums:      1,
 			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
 		GoTypes:           file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_goTypes,
 		DependencyIndexes: file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_depIdxs,
+		EnumInfos:         file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_enumTypes,
 		MessageInfos:      file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_msgTypes,
 	}.Build()
 	File_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto = out.File
