@@ -105,7 +105,7 @@ func TestEmptyBlobReads(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctrl, ctx := gomock.WithContext(context.Background(), t)
-			chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+			chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 			chunkBytesReader := cas.NewChunkBytesReader(chunkStorage)
 			cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 			readInfo := cas.ReadInfo{
@@ -131,7 +131,7 @@ type emptyBlobTestDeps struct {
 	chunkBytesReader     reader.Reader[[]byte]
 	readInfo             cas.ReadInfo
 	streamReader         cas.StreamReader
-	chunkStorage         *mock.MockBlobAccess[*chunk.Chunk]
+	chunkStorage         *mock.MockBlobAccess[chunk.MaybeChunk]
 	chunkMappingStorage  *mock.MockBlobAccess[chunk.Mapping]
 	cdcParametersFetcher *mock.MockCDCParametersFetcher
 }

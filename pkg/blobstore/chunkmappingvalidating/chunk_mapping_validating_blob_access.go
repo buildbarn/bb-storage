@@ -18,7 +18,7 @@ import (
 
 type chunkMappingValidatingBlobAccess struct {
 	blobstore.BlobAccess[chunk.Mapping]
-	chunkStorage         blobstore.BlobAccess[*chunk.Chunk]
+	chunkStorage         blobstore.BlobAccess[chunk.MaybeChunk]
 	cdcParametersFetcher capabilities.CDCParametersFetcher
 	chunkBytesReader     reader.Reader[[]byte]
 	readerPutter         cas.ReaderPutter
@@ -34,7 +34,7 @@ type chunkMappingValidatingBlobAccess struct {
 // This validation is fairly expensive and validation should only be
 // done at a single layer as close as possible to the CAS where the full
 // view of the CAS is available.
-func NewChunkMappingValidatingBlobAccess(chunkMappingStorage blobstore.BlobAccess[chunk.Mapping], chunkStorage blobstore.BlobAccess[*chunk.Chunk], cdcParametersFetcher capabilities.CDCParametersFetcher, chunkBytesReader reader.Reader[[]byte], readerPutter cas.ReaderPutter) blobstore.BlobAccess[chunk.Mapping] {
+func NewChunkMappingValidatingBlobAccess(chunkMappingStorage blobstore.BlobAccess[chunk.Mapping], chunkStorage blobstore.BlobAccess[chunk.MaybeChunk], cdcParametersFetcher capabilities.CDCParametersFetcher, chunkBytesReader reader.Reader[[]byte], readerPutter cas.ReaderPutter) blobstore.BlobAccess[chunk.Mapping] {
 	return &chunkMappingValidatingBlobAccess{
 		BlobAccess:           chunkMappingStorage,
 		cdcParametersFetcher: cdcParametersFetcher,

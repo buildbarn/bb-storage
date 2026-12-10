@@ -19,7 +19,7 @@ type hierarchicalCSBlobAccess struct {
 	capabilities.Provider
 	blobstore.NonPrefetchingBlobAccess
 
-	coder                  coder.Coder[*chunk.Chunk, []byte]
+	coder                  coder.Coder[chunk.MaybeChunk, []byte]
 	keyLocationMap         KeyLocationMap
 	blockReferenceResolver BlockReferenceResolver
 	locationBlobMap        LocationBlobMap
@@ -48,7 +48,7 @@ type hierarchicalCSBlobAccess struct {
 // exist for a different REv2 instance name don't cause any new data to
 // be ingested. This makes this implementation unsuitable for mutable
 // data sets.
-func NewHierarchicalCSBlobAccess(keyLocationMap KeyLocationMap, blockReferenceResolver BlockReferenceResolver, locationBlobMap LocationBlobMap, lock *sync.RWMutex, capabilitiesProvider capabilities.Provider, coder coder.Coder[*chunk.Chunk, []byte]) blobstore.BlobAccess[*chunk.Chunk] {
+func NewHierarchicalCSBlobAccess(keyLocationMap KeyLocationMap, blockReferenceResolver BlockReferenceResolver, locationBlobMap LocationBlobMap, lock *sync.RWMutex, capabilitiesProvider capabilities.Provider, coder coder.Coder[chunk.MaybeChunk, []byte]) blobstore.BlobAccess[chunk.MaybeChunk] {
 	return &hierarchicalCSBlobAccess{
 		Provider: capabilitiesProvider,
 
@@ -137,7 +137,7 @@ func (ba *hierarchicalCSBlobAccess) finalizePut(putFinalizer LocationBlobPutFina
 	return ba.keyLocationMap.Put(lookupKey, location, ba.blockReferenceResolver)
 }
 
-func (ba *hierarchicalCSBlobAccess) Get(ctx context.Context, blobDigest digest.Digest) (*chunk.Chunk, error) {
+func (ba *hierarchicalCSBlobAccess) Get(ctx context.Context, blobDigest digest.Digest) (chunk.MaybeChunk, error) {
 	lookupKeys := getAllLookupKeys(blobDigest)
 	canonicalKey := getCanonicalKey(blobDigest)
 
@@ -147,7 +147,7 @@ func (ba *hierarchicalCSBlobAccess) Get(ctx context.Context, blobDigest digest.D
 		_, location, err := ba.getLeastSpecificLookupEntry(lookupKeys)
 		if err != nil {
 			ba.lock.RUnlock()
-			return nil, err
+			return chunk.MaybeChunk{}, err
 		}
 		getter, needsRefresh := ba.locationBlobMap.Get(location)
 		data, integrityCallback, err := getter(blobDigest)
@@ -155,12 +155,12 @@ func (ba *hierarchicalCSBlobAccess) Get(ctx context.Context, blobDigest digest.D
 		// We can now release the read lock and decode the data.
 		ba.lock.RUnlock()
 		if err != nil {
-			return nil, err
+			return chunk.MaybeChunk{}, err
 		}
 		val, err := ba.coder.Decode(data, blobDigest)
 		if err != nil {
 			integrityCallback()
-			return nil, util.StatusWrapWithCode(err, codes.NotFound, "Blob did not decode when read")
+			return chunk.MaybeChunk{}, util.StatusWrapWithCode(err, codes.NotFound, "Blob did not decode when read")
 		}
 
 		if !needsRefresh {
@@ -178,7 +178,7 @@ func (ba *hierarchicalCSBlobAccess) Get(ctx context.Context, blobDigest digest.D
 		lookupKey, currentLocation, err := ba.getLeastSpecificLookupEntry(lookupKeys)
 		if err != nil {
 			ba.lock.Unlock()
-			return nil, err
+			return chunk.MaybeChunk{}, err
 		}
 
 		if currentLocation != location {
@@ -198,7 +198,7 @@ func (ba *hierarchicalCSBlobAccess) Get(ctx context.Context, blobDigest digest.D
 			return val, nil
 		} else if status.Code(err) != codes.NotFound {
 			ba.lock.Unlock()
-			return nil, err
+			return chunk.MaybeChunk{}, err
 		}
 
 		// Could not synchronize from the canonical entry. Allocate
@@ -206,7 +206,7 @@ func (ba *hierarchicalCSBlobAccess) Get(ctx context.Context, blobDigest digest.D
 		putWriter, err := ba.locationBlobMap.Put(currentLocation.SizeBytes)
 		ba.lock.Unlock()
 		if err != nil {
-			return nil, util.StatusWrap(err, "Failed to refresh blob")
+			return chunk.MaybeChunk{}, util.StatusWrap(err, "Failed to refresh blob")
 		}
 
 		putFinalizer := putWriter(data)
@@ -215,13 +215,13 @@ func (ba *hierarchicalCSBlobAccess) Get(ctx context.Context, blobDigest digest.D
 		err = ba.finalizePut(putFinalizer, canonicalKey, lookupKey)
 		ba.lock.Unlock()
 		if err != nil {
-			return nil, util.StatusWrap(err, "Failed to refresh blob")
+			return chunk.MaybeChunk{}, util.StatusWrap(err, "Failed to refresh blob")
 		}
 		return val, nil
 	}
 }
 
-func (ba *hierarchicalCSBlobAccess) Put(ctx context.Context, blobDigest digest.Digest, value *chunk.Chunk) error {
+func (ba *hierarchicalCSBlobAccess) Put(ctx context.Context, blobDigest digest.Digest, value chunk.MaybeChunk) error {
 	// Encode data up front lock-free.
 	data, err := ba.coder.Encode(value, blobDigest)
 	if err != nil {

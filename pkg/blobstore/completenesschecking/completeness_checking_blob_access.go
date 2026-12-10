@@ -23,7 +23,7 @@ import (
 type findMissingQueue struct {
 	context              context.Context
 	digestFunction       digest.Function
-	chunkStorage         blobstore.BlobAccess[*chunk.Chunk]
+	chunkStorage         blobstore.BlobAccess[chunk.MaybeChunk]
 	chunkMappingStorage  blobstore.BlobAccess[chunk.Mapping]
 	cdcParametersFetcher capabilities.CDCParametersFetcher
 	batchSize            int
@@ -81,7 +81,7 @@ func (q *findMissingQueue) finalize() error {
 
 type completenessCheckingBlobAccess struct {
 	blobstore.BlobAccess[*remoteexecution.ActionResult]
-	chunkStorage              blobstore.BlobAccess[*chunk.Chunk]
+	chunkStorage              blobstore.BlobAccess[chunk.MaybeChunk]
 	chunkMappingStorage       blobstore.BlobAccess[chunk.Mapping]
 	cdcParametersFetcher      capabilities.CDCParametersFetcher
 	treeReader                cas.StreamReader
@@ -104,7 +104,7 @@ type completenessCheckingBlobAccess struct {
 // needs to be rebuilt. By calling it, Bazel indicates that all
 // associated output files must remain present during the build for
 // forward progress to be made.
-func NewCompletenessCheckingBlobAccess(actionCache blobstore.BlobAccess[*remoteexecution.ActionResult], chunkStorage blobstore.BlobAccess[*chunk.Chunk], chunkMappingStorage blobstore.BlobAccess[chunk.Mapping], cdcParametersFetcher capabilities.CDCParametersFetcher, treeReader cas.StreamReader, batchSize, maximumMessageSizeBytes int, maximumTotalTreeSizeBytes int64) blobstore.BlobAccess[*remoteexecution.ActionResult] {
+func NewCompletenessCheckingBlobAccess(actionCache blobstore.BlobAccess[*remoteexecution.ActionResult], chunkStorage blobstore.BlobAccess[chunk.MaybeChunk], chunkMappingStorage blobstore.BlobAccess[chunk.Mapping], cdcParametersFetcher capabilities.CDCParametersFetcher, treeReader cas.StreamReader, batchSize, maximumMessageSizeBytes int, maximumTotalTreeSizeBytes int64) blobstore.BlobAccess[*remoteexecution.ActionResult] {
 	return &completenessCheckingBlobAccess{
 		BlobAccess:                actionCache,
 		chunkStorage:              chunkStorage,

@@ -9,7 +9,6 @@ import (
 	"github.com/buildbarn/bb-storage/pkg/blobstore"
 	"github.com/buildbarn/bb-storage/pkg/blobstore/chunk"
 	"github.com/buildbarn/bb-storage/pkg/digest"
-	"github.com/buildbarn/bb-storage/pkg/util"
 
 	"golang.org/x/sync/errgroup"
 
@@ -34,7 +33,7 @@ type csBlobAccess struct {
 //
 // If preferCompression is true, the client will use ZSTD compression
 // for operations if the server supports it.
-func NewCSBlobAccess(client grpc.ClientConnInterface, preferCompression bool) blobstore.BlobAccess[*chunk.Chunk] {
+func NewCSBlobAccess(client grpc.ClientConnInterface, preferCompression bool) blobstore.BlobAccess[chunk.MaybeChunk] {
 	return &csBlobAccess{
 		contentAddressableStorageClient: remoteexecution.NewContentAddressableStorageClient(client),
 		capabilitiesClient:              remoteexecution.NewCapabilitiesClient(client),
@@ -62,10 +61,10 @@ func (ba *csBlobAccess) shouldUseZSTDCompression(ctx context.Context, digest dig
 	return slices.Contains(*supportedCompressors, remoteexecution.Compressor_ZSTD), nil
 }
 
-func (ba *csBlobAccess) Get(ctx context.Context, digest digest.Digest) (*chunk.Chunk, error) {
+func (ba *csBlobAccess) Get(ctx context.Context, digest digest.Digest) (chunk.MaybeChunk, error) {
 	useCompression, err := ba.shouldUseZSTDCompression(ctx, digest)
 	if err != nil {
-		return nil, err
+		return chunk.MaybeChunk{}, err
 	}
 
 	compressor := remoteexecution.Compressor_IDENTITY
@@ -83,31 +82,22 @@ func (ba *csBlobAccess) Get(ctx context.Context, digest digest.Digest) (*chunk.C
 
 	resp, err := ba.contentAddressableStorageClient.BatchReadBlobs(ctx, req)
 	if err != nil {
-		return nil, err
+		return chunk.MaybeChunk{}, err
 	}
 
 	if len(resp.Responses) != 1 {
-		return nil, status.Errorf(codes.Internal, "Expected 1 response, got %d", len(resp.Responses))
+		return chunk.MaybeChunk{}, status.Errorf(codes.Internal, "Expected 1 response, got %d", len(resp.Responses))
 	}
 
 	r := resp.Responses[0]
 	if err := status.ErrorProto(r.Status); err != nil {
-		return nil, err
+		return chunk.MaybeChunk{}, err
 	}
 
-	c, err := chunk.NewChunkFromEncoded(r.Data, int(digest.GetSizeBytes()), r.Compressor)
-	if err != nil {
-		return nil, util.StatusWrapWithCode(err, codes.Internal, "Failed to decode upstream response")
-	}
-
-	if actualDigest := c.ComputeDigest(digestFunction); actualDigest != digest {
-		return nil, status.Errorf(codes.Internal, "Digest mismatch, expected %s, got %s", digest.String(), actualDigest.String())
-	}
-
-	return c, nil
+	return chunk.NewMaybeChunkFromEncoded(digest, r.Data, r.Compressor), nil
 }
 
-func (ba *csBlobAccess) Put(ctx context.Context, digest digest.Digest, value *chunk.Chunk) error {
+func (ba *csBlobAccess) Put(ctx context.Context, digest digest.Digest, value chunk.MaybeChunk) error {
 	useCompression, err := ba.shouldUseZSTDCompression(ctx, digest)
 	if err != nil {
 		return err
