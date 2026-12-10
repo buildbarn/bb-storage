@@ -47,6 +47,47 @@ message ContentAddressableStorageConfiguration {
   buildbarn.configuration.digest.ExistenceCacheConfiguration chunk_cache = 5;
 }
 
+// Configuration of how chunks are stored in the Chunk Storage (CS) when
+// blobs are uploaded and need to be split into chunks.
+//
+// When this message is not set, chunks are stored one at a time. For
+// every chunk FindMissing() is called, followed by Put() if the chunk
+// is missing. This minimizes the overhead per upload, but requires two
+// round trips per chunk.
+//
+// When set, chunks are stored in the background while the upload is
+// still being received. Chunks are gathered into batches, whose
+// existence is checked with a single call to FindMissing(). Only the
+// missing chunks are subsequently stored. Chunks that occur multiple
+// times within the same blob are only stored once. All fields are
+// required. The limits apply to all uploads performed by the process
+// together.
+message ChunkWriterConfiguration {
+  // The maximum number of chunks that have been received, but not yet
+  // stored. When this limit is reached, uploads block until earlier
+  // chunks have been stored, providing backpressure to clients. Chunks
+  // are smaller than twice the minimum chunk size of the CAS.
+  //
+  // This value should be large enough to hold a couple of full batches
+  // for every upload that is expected to be in progress at the same
+  // time. Otherwise batches are dispatched before reaching
+  // find_missing_batch_size. A value of 1024 is a reasonable starting
+  // point.
+  int64 maximum_buffered_chunks = 1;
+
+  // The maximum number of FindMissing() and Put() calls against the
+  // Chunk Storage that may be in flight at the same time. A value of
+  // 64 is a reasonable starting point.
+  int64 maximum_concurrent_requests = 2;
+
+  // The maximum number of chunks whose existence is checked using a
+  // single call to FindMissing(). Larger batches reduce the number of
+  // calls, at the cost of increasing the latency of each upload, as
+  // chunks are only stored after the batch they are part of has been
+  // checked. A value of 64 is a reasonable starting point.
+  int32 find_missing_batch_size = 3;
+}
+
 // Storage configuration for Bazel Buildbarn.
 message BlobstoreConfiguration {
   // Storage configuration for the Content Addressable Storage (CAS).

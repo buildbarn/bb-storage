@@ -48,4 +48,8 @@ message ApplicationConfiguration {
 
   // The digest function of the objects that need to be copied.
   build.bazel.remote.execution.v2.DigestFunction.Value digest_function = 11;
+
+  // Optional: How chunks are stored in the sink when blobs need to be
+  // split into chunks.
+  buildbarn.configuration.blobstore.ChunkWriterConfiguration chunk_writer = 12;
 }

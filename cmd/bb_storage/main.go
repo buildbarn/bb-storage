@@ -59,6 +59,7 @@ func main() {
 		var contentAddressableStorageInfo *blobstore_configuration.ContentAddressableStorageInfo
 		var authorizedChunkStorage blobstore.BlobAccess[*chunk.Chunk]
 		var authorizedChunkMappingStorage blobstore.BlobAccess[chunk.Mapping]
+		var chunkWriter cas.ChunkWriter
 		var casGetChunkMappingAuthorizer auth.Authorizer
 		var casPutChunkMappingAuthorizer auth.Authorizer
 		var maximumChunkCount int
@@ -95,6 +96,10 @@ func main() {
 			authorizedChunkMappingStorage = blobstore.NewAuthorizingBlobAccess(contentAddressableStorageInfo.ChunkMappingStorage, getAuthorizer, putAuthorizer, findMissingAuthorizer)
 			casGetChunkMappingAuthorizer = getAuthorizer
 			casPutChunkMappingAuthorizer = putAuthorizer
+			chunkWriter, err = cas.NewChunkWriterFromConfiguration(authorizedChunkStorage, configuration.ChunkWriter)
+			if err != nil {
+				return util.StatusWrap(err, "Failed to create chunk writer")
+			}
 			// Create the Chunk Storage (CS).
 			cacheCapabilitiesProviders = append(
 				cacheCapabilitiesProviders,
@@ -230,7 +235,7 @@ func main() {
 						authorizedChunkStorage,
 						authorizedChunkMappingStorage,
 						contentAddressableStorageInfo.CDCParametersFetcher,
-						cas.NewReaderPutter(authorizedChunkStorage, authorizedChunkMappingStorage),
+						cas.NewReaderPutter(chunkWriter, authorizedChunkMappingStorage),
 						casGetChunkMappingAuthorizer,
 						casPutChunkMappingAuthorizer,
 						configuration.MaximumMessageSizeBytes,
@@ -247,7 +252,7 @@ func main() {
 							authorizedChunkMappingStorage,
 							contentAddressableStorageInfo.CDCParametersFetcher,
 							zstdPool,
-							cas.NewReaderPutter(authorizedChunkStorage, authorizedChunkMappingStorage),
+							cas.NewReaderPutter(chunkWriter, authorizedChunkMappingStorage),
 						),
 					)
 				}

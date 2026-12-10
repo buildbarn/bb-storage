@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"math/rand"
+	"sync"
 	"testing"
 	"testing/iotest"
 
@@ -34,7 +35,7 @@ func TestReaderPutterSingleChunk(t *testing.T) {
 	chunkStorage.EXPECT().FindMissing(ctx, d.ToSingletonSet()).Return(d.ToSingletonSet(), nil)
 	chunkStorage.EXPECT().Put(ctx, d, gomock.Any()).Return(nil)
 
-	require.NoError(t, cas.NewReaderPutter(chunkStorage, chunkMappingStorage).PutReader(ctx, d, bytes.NewReader(data), params))
+	require.NoError(t, cas.NewReaderPutter(cas.NewSerialChunkWriter(chunkStorage), chunkMappingStorage).PutReader(ctx, d, bytes.NewReader(data), params))
 }
 
 func TestReaderPutterMultipleChunks(t *testing.T) {
@@ -72,7 +73,7 @@ func TestReaderPutterMultipleChunks(t *testing.T) {
 	})).Return(nil)
 	chunkMappingStorage.EXPECT().Put(ctx, d, expectedChunkMapping).Return(nil)
 
-	require.NoError(t, cas.NewReaderPutter(chunkStorage, chunkMappingStorage).PutReader(ctx, d, bytes.NewReader(data), params))
+	require.NoError(t, cas.NewReaderPutter(cas.NewSerialChunkWriter(chunkStorage), chunkMappingStorage).PutReader(ctx, d, bytes.NewReader(data), params))
 }
 
 func TestReaderPutterRejectsBadDigests(t *testing.T) {
@@ -114,7 +115,7 @@ func TestReaderPutterRejectsBadDigests(t *testing.T) {
 				chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 				chunkStorage.EXPECT().FindMissing(gomock.Any(), gomock.Any()).Return(digest.EmptySet, nil).AnyTimes()
 				chunkStorage.EXPECT().Put(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-				err := cas.NewReaderPutter(chunkStorage, chunkMappingStorage).PutReader(ctx, tc.digest, bytes.NewReader(size.data), params)
+				err := cas.NewReaderPutter(cas.NewSerialChunkWriter(chunkStorage), chunkMappingStorage).PutReader(ctx, tc.digest, bytes.NewReader(size.data), params)
 				require.Equal(t, codes.InvalidArgument, status.Code(err))
 			})
 		}
@@ -131,7 +132,7 @@ func TestReaderPutterEmptyStream(t *testing.T) {
 	d := digest.MustNewDigest("instance", remoteexecution.DigestFunction_MD5, "d41d8cd98f00b204e9800998ecf8427e", 0)
 	params := &remoteexecution.RepMaxCdcParams{MinChunkSizeBytes: 64, HorizonSizeBytes: 128}
 
-	require.NoError(t, cas.NewReaderPutter(chunkStorage, chunkMappingStorage).PutReader(ctx, d, bytes.NewReader(nil), params))
+	require.NoError(t, cas.NewReaderPutter(cas.NewSerialChunkWriter(chunkStorage), chunkMappingStorage).PutReader(ctx, d, bytes.NewReader(nil), params))
 }
 
 func TestReaderPutterPropagatesChunkStorageErrors(t *testing.T) {
@@ -146,7 +147,7 @@ func TestReaderPutterPropagatesChunkStorageErrors(t *testing.T) {
 	chunkStorage.EXPECT().FindMissing(ctx, d.ToSingletonSet()).Return(d.ToSingletonSet(), nil)
 	chunkStorage.EXPECT().Put(ctx, d, gomock.Any()).Return(status.Error(codes.Internal, "Disk on fire"))
 
-	err := cas.NewReaderPutter(chunkStorage, chunkMappingStorage).PutReader(ctx, d, bytes.NewReader(data), params)
+	err := cas.NewReaderPutter(cas.NewSerialChunkWriter(chunkStorage), chunkMappingStorage).PutReader(ctx, d, bytes.NewReader(data), params)
 	testutil.RequirePrefixedStatus(t, status.Error(codes.Internal, "Failed to save chunk: Disk on fire"), err)
 }
 
@@ -169,7 +170,7 @@ func TestReaderPutterPropagatesChunkMappingStorageErrors(t *testing.T) {
 	chunkStorage.EXPECT().Put(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).Times(2)
 	chunkMappingStorage.EXPECT().Put(ctx, d, gomock.Any()).Return(status.Error(codes.Internal, "Disk on fire"))
 
-	err := cas.NewReaderPutter(chunkStorage, chunkMappingStorage).PutReader(ctx, d, bytes.NewReader(data), params)
+	err := cas.NewReaderPutter(cas.NewSerialChunkWriter(chunkStorage), chunkMappingStorage).PutReader(ctx, d, bytes.NewReader(data), params)
 	testutil.RequirePrefixedStatus(t, status.Error(codes.Internal, "Could not save chunk mapping for blob: Disk on fire"), err)
 }
 
@@ -181,7 +182,7 @@ func TestReaderPutterPropagatesStreamErrors(t *testing.T) {
 	d := digest.MustNewDigest("instance", remoteexecution.DigestFunction_MD5, "8b1a9953c4611296a827abf8c47804d7", 5)
 	params := &remoteexecution.RepMaxCdcParams{MinChunkSizeBytes: 64, HorizonSizeBytes: 128}
 
-	err := cas.NewReaderPutter(chunkStorage, chunkMappingStorage).PutReader(ctx, d, iotest.ErrReader(errors.New("Write stream failed")), params)
+	err := cas.NewReaderPutter(cas.NewSerialChunkWriter(chunkStorage), chunkMappingStorage).PutReader(ctx, d, iotest.ErrReader(errors.New("Write stream failed")), params)
 	testutil.RequirePrefixedStatus(t, status.Error(codes.Unknown, "Failed to read write stream: Write stream failed"), err)
 }
 
@@ -222,11 +223,9 @@ func FuzzReaderPutter(f *testing.F) {
 		chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
 		chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 
-		type storedChunk struct {
-			digest digest.Digest
-			chunk  *chunk.Chunk
-		}
-		chunks := make([]storedChunk, 0)
+		var lock sync.Mutex
+		storedChunks := map[digest.Digest]*chunk.Chunk{}
+		var storedMapping *chunk.Mapping
 		chunkStorage.EXPECT().FindMissing(gomock.Any(), gomock.Any()).DoAndReturn(
 			func(ctx context.Context, digests digest.Set) (digest.Set, error) {
 				// Report all requested digests as missing, so that
@@ -236,22 +235,40 @@ func FuzzReaderPutter(f *testing.F) {
 		).AnyTimes()
 		chunkStorage.EXPECT().Put(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
 			func(ctx context.Context, d digest.Digest, c *chunk.Chunk) error {
-				chunks = append(chunks, storedChunk{digest: d, chunk: c})
+				lock.Lock()
+				defer lock.Unlock()
+				storedChunks[d] = c
 				return nil
 			},
 		).AnyTimes()
-		chunkMappingStorage.EXPECT().Put(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+		chunkMappingStorage.EXPECT().Put(gomock.Any(), d, gomock.Any()).DoAndReturn(
+			func(ctx context.Context, d digest.Digest, m chunk.Mapping) error {
+				storedMapping = &m
+				return nil
+			},
+		).MaxTimes(1)
 
-		require.NoError(cas.NewReaderPutter(chunkStorage, chunkMappingStorage).PutReader(ctx, d, bytes.NewReader(originalData), params))
+		require.NoError(cas.NewReaderPutter(cas.NewBatchingChunkWriter(chunkStorage, 4, 4, 3), chunkMappingStorage).PutReader(ctx, d, bytes.NewReader(originalData), params))
 
+		var chunkDigests []digest.Digest
+		if storedMapping != nil {
+			chunkDigests = storedMapping.GetDigests(d.GetInstanceName())
+		} else {
+			for chunkDigest := range storedChunks {
+				chunkDigests = append(chunkDigests, chunkDigest)
+			}
+			require.LessOrEqual(len(chunkDigests), 1, "Stored multiple chunks without a chunk mapping.")
+		}
 		composedData := make([]byte, 0, dataSizeBytes)
-		for i, c := range chunks {
-			require.Equal(c.chunk.ComputeDigest(digestFunction), c.digest, "Digest mismatch for chunk %d.", i)
-			composedData = append(composedData, c.chunk.GetBytes()...)
+		for i, chunkDigest := range chunkDigests {
+			c, ok := storedChunks[chunkDigest]
+			require.True(ok, "Chunk %d was not stored.", i)
+			require.Equal(c.ComputeDigest(digestFunction), chunkDigest, "Digest mismatch for chunk %d.", i)
+			composedData = append(composedData, c.GetBytes()...)
 		}
 		require.Equal(originalData, composedData)
 
-		numberOfChunks := len(chunks)
+		numberOfChunks := len(chunkDigests)
 		minNumberOfChunks := dataSizeBytes / fuzzMaxChunkSize
 		require.GreaterOrEqual(numberOfChunks, minNumberOfChunks, "Produced fewer chunks than should be possible.")
 
