@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+package buildbarn.configuration.starlark;
+
+import "google/protobuf/struct.proto";
+
+option go_package = "github.com/buildbarn/bb-storage/pkg/proto/configuration/starlark";
+
+message Function {
+  // The script defining the function, which must have exactly one
+  // top-level binding: a function. It can have any name.
+  oneof definition {
+    // The code of the function definition.
+    string code = 1;
+    // The path to a file containing the function definition.
+    string filepath = 2;
+  }
+
+  // The maximum number of evaluation steps.
+  uint64 max_steps = 3;
+
+  // Whether recursion is allowed in the starlark runtime.
+  bool allow_recursion = 4;
+
+  // A list of test vectors that will be evaluated on startup. If one of
+  // the test vectors fails, then the runtime fail to start.
+  repeated TestVector test_vectors = 5;
+}
+
+message TestVector {
+  // Arguments to pass to the function being tested.
+  repeated google.protobuf.Value args = 1;
+  // The expected output of calling the function with the given args.
+  google.protobuf.Value expected_output = 2;
+}

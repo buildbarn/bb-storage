@@ -85,6 +85,7 @@ use_repo(
     "io_opentelemetry_go_otel_sdk",
     "io_opentelemetry_go_otel_trace",
     "io_opentelemetry_go_proto_otlp",
+    "net_starlark_go",
     "org_golang_google_api",
     "org_golang_google_genproto_googleapis_bytestream",
     "org_golang_google_genproto_googleapis_rpc",
