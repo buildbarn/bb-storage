@@ -46,3 +46,7 @@ func NewBlockDeviceFromDevice(path string) (BlockDevice, int, int64, error) {
 	}
 	return bd, int(sectorSizeBytes), deviceSizeBytes / int64(sectorSizeBytes), nil
 }
+
+func newBlockDeviceFromDevice(path string, _ readAheadMode) (BlockDevice, int, int64, error) {
+	return NewBlockDeviceFromDevice(path)
+}
