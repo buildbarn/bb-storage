@@ -39,7 +39,7 @@
     },
   ],
 
-  local getJobs(binaries, containers, setupSteps, extraSteps, doUpload, enableCgo) = {
+  local getJobs(binaries, containers, setupSteps, extraSteps, doUpload, enableCgo, lintSteps) = {
     build_and_test: {
       strategy: {
         matrix: {
@@ -253,20 +253,20 @@
           name: 'Golint',
           run: 'bazel run @org_golang_x_lint//golint -- -set_exit_status $(pwd)/...',
         },
-      ],
+      ] + lintSteps,
     },
   },
 
-  getWorkflows(binaries, containers, setupSteps=[], extraSteps=[]): {
+  getWorkflows(binaries, containers, setupSteps=[], extraSteps=[], lintSteps=[]): {
     'main.yaml': {
       name: 'main',
       on: { push: { branches: ['main'] } },
-      jobs: getJobs(binaries, containers, setupSteps, extraSteps, true, false),
+      jobs: getJobs(binaries, containers, setupSteps, extraSteps, true, false, lintSteps),
     },
     'pull-requests.yaml': {
       name: 'pull-requests',
       on: { pull_request: { branches: ['main'] } },
-      jobs: getJobs(binaries, containers, setupSteps, extraSteps, false, false),
+      jobs: getJobs(binaries, containers, setupSteps, extraSteps, false, false, lintSteps),
     },
   },
 }
