@@ -1,0 +1,24 @@
+diff --git lint/golangci_lint.bzl lint/golangci_lint.bzl
+--- lint/golangci_lint.bzl
++++ lint/golangci_lint.bzl
+@@ -109,6 +109,9 @@ def _driver_env(ctx, driver, pkg_metadata_dir, stdlib_archive_dirs):
+     if stdlib_archive_dirs:
+         action_env["GOPACKAGESDRIVER_STDLIB_PKG_DIR"] = stdlib_archive_dirs[0].path
+ 
++    if hasattr(ctx.attr, "_cgo_off") and ctx.target_platform_has_constraint(ctx.attr._cgo_off[platform_common.ConstraintValueInfo]):
++        action_env["CGO_ENABLED"] = "0"
++
+     return action_env
+ 
+ def _lint_inputs(pkg_info, sdk, driver, config, pkg_metadata_dir, stdlib_archive_dirs):
+@@ -355,6 +358,10 @@ def lint_golangci_lint_aspect(binary, config, rule_kinds = ["go_library", "go_bi
+                 default = "@io_bazel_rules_go//:stdlib",
+                 providers = [GoStdLib],
+             ),
++            "_cgo_off": attr.label(
++                default = "@io_bazel_rules_go//go/toolchain:cgo_off",
++                providers = [platform_common.ConstraintValueInfo],
++            ),
+             "_rule_kinds": attr.string_list(
+                 default = rule_kinds,
+             ),
