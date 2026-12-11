@@ -43,8 +43,7 @@ func TestRequestMetadataTracingUnaryInterceptor(t *testing.T) {
 	)
 
 	t.Run("NoSpan", func(t *testing.T) {
-		// In case the provided Context does not provide a trace
-		// span, the interceptor should effectively do nothing.
+		// Forwarding action metadata must not require a sampled trace.
 		unaryHandler := mock.NewMockUnaryHandler(ctrl)
 		unaryHandler.EXPECT().Call(gomock.Any(), &emptypb.Empty{}).Return(&emptypb.Empty{}, nil)
 
