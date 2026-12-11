@@ -55,6 +55,7 @@ go_test(
         "block_device_backed_block_allocator_test.go",
         "block_device_backed_location_record_array_test.go",
         "directory_backed_persistent_state_store_test.go",
+        "flat_blob_access_deduplication_test.go",
         "flat_blob_access_test.go",
         "hierarchical_cas_blob_access_test.go",
         "in_memory_block_allocator_test.go",
@@ -67,6 +68,7 @@ go_test(
     deps = [
         ":local",
         "//internal/mock",
+        "//pkg/blobstore",
         "//pkg/blobstore/chunk",
         "//pkg/digest",
         "//pkg/filesystem",
