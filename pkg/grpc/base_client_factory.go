@@ -18,6 +18,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/credentials/oauth"
 	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/security/advancedtls"
@@ -51,7 +52,7 @@ func NewBaseClientFactory(
 
 func newClientDialOptionsFromTLSConfig(tlsConfig *tls.Config) ([]grpc.DialOption, error) {
 	if tlsConfig == nil {
-		return []grpc.DialOption{grpc.WithInsecure()}, nil
+		return []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}, nil
 	}
 
 	opts := advancedtls.Options{
@@ -70,7 +71,7 @@ func newClientDialOptionsFromTLSConfig(tlsConfig *tls.Config) ([]grpc.DialOption
 	// https://github.com/grpc/grpc-go/blob/master/security/advancedtls/advancedtls.go#L243-L245
 	// If setting a default minimum, set math.MaxUint16 as the Max to get around
 	// this check.
-	if opts.MaxTLSVersion == 0 && opts.MinTLSVersion >= 0 {
+	if opts.MaxTLSVersion == 0 {
 		opts.MaxTLSVersion = math.MaxUint16
 	}
 

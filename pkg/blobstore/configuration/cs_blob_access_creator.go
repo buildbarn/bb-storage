@@ -111,9 +111,9 @@ func (bac *csBlobAccessCreator) NewCustomBlobAccess(terminationGroup program.Gro
 		var contentAddressableStorageInfo ContentAddressableStorageInfo
 		if backend.ReferenceExpanding.ContentAddressableStorage != nil {
 			contentAddressableStorageInfo, err = NewCASFromConfiguration(terminationGroup, backend.ReferenceExpanding.ContentAddressableStorage, bac.grpcClientFactory, bac.maximumMessageSizeBytes)
-		} else {
-			// TODO: is an equivalent of this needed?
-			// chunkStorage = blobstore.NewErrorBlobAccess[*chunk.Chunk](status.Error(codes.Unimplemented, "No Content Addressable Storage configured"))
+			if err != nil {
+				return BlobAccessInfo[*chunk.Chunk]{}, "", err
+			}
 		}
 
 		awsConfig, err := aws.NewConfigFromConfiguration(backend.ReferenceExpanding.AwsSession, "S3ReferenceExpandingBlobAccess")
