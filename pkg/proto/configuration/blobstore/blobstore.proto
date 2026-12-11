@@ -654,6 +654,13 @@ message LocalBlobAccessConfiguration {
   //
   // This option is only supported for the CS.
   build.bazel.remote.execution.v2.RepMaxCdcParams chunking_parameters = 15;
+
+  // Maximum number of complete Put operations admitted to this backend.
+  // Excess calls fail with RESOURCE_EXHAUSTED instead of waiting for
+  // allocation or finalization locks. Zero disables this limit. This is
+  // independent of block-device write concurrency and does not limit
+  // refreshes performed by Get or FindMissing.
+  int64 maximum_concurrent_puts = 17;
 }
 
 message ExistenceCachingBlobAccessConfiguration {
