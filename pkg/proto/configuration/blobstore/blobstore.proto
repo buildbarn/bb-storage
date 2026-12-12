@@ -245,6 +245,9 @@ message BlobAccessConfiguration {
     // requires that the CS and CMS both share the same instance name
     // mappings.
     ChunkMappingValidatingBlobAccessConfiguration chunk_mapping_validating = 29;
+
+    // Store objects in Google Cloud Spanner.
+    SpannerBlobAccessConfiguration spanner = 30;
   }
 
   // Was 'redis'. Instead of using Redis, one may run a separate
@@ -951,4 +954,52 @@ message GrpcBlobAccessConfiguration {
 message ChunkMappingValidatingBlobAccessConfiguration {
   // The backend to which validated operations are delegated.
   BlobAccessConfiguration backend = 1;
+}
+
+message SpannerBlobAccessConfiguration {
+  // Fully qualified Cloud Spanner database name in the form:
+  // "projects/<project>/instances/<instance>/databases/<database>".
+  string database_name = 1;
+
+  // Name of the Spanner table storing blobs for this backend
+  // (e.g., "CS_Blobs", "CMS_Blobs", "AC_Blobs"). Must be a valid
+  // Spanner SQL identifier matching "^[A-Za-z_][A-Za-z0-9_]*$".
+  string table_name = 2;
+
+  // Optional: Google Cloud Platform (GCP) client options.
+  buildbarn.configuration.cloud.gcp.ClientOptionsConfiguration
+      gcp_client_options = 3;
+
+  // Maximum age since a blob's LastAccessTime before it is considered
+  // expired on Get() and FindMissing(). Should be <= the table's
+  // Spanner ROW DELETION POLICY interval.
+  //
+  // Required; Buildbarn does not apply an implicit default.
+  google.protobuf.Duration expiration_time = 4;
+
+  // Minimum age a blob must reach before Get() or FindMissing()
+  // refreshes its LastAccessTime in Spanner (two-arena LRU behavior
+  // to avoid write amplification on hot objects).
+  //
+  // Recommended value: expiration_time / 2.
+  google.protobuf.Duration minimum_refresh_interval = 5;
+
+  // Maximum number of concurrent background LastAccessTime refresh
+  // transactions. When saturated, additional refreshes are skipped
+  // rather than queueing unbounded goroutines.
+  int64 maximum_concurrent_refreshes = 6;
+
+  // Maximum number of keys per FindMissing() SQL query batch.
+  int64 maximum_find_missing_batch_size = 7;
+
+  // Optional: RepMaxCDC chunking parameters advertised via
+  // GetCapabilities(). Only supported for Chunk Storage (CS).
+  // 2 * min_chunk_size_bytes - 1 must not exceed Spanner's 10 MiB
+  // BYTES column limit (recommended min_chunk_size_bytes: 1-2 MiB).
+  build.bazel.remote.execution.v2.RepMaxCdcParams chunking_parameters = 8;
+
+  // Optional: Disable Cloud Spanner client-side native OpenTelemetry
+  // metrics export (useful when the workload IAM role does not grant
+  // monitoring.timeSeries.create).
+  bool disable_native_metrics = 9;
 }

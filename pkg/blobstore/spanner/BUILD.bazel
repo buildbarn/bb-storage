@@ -1,0 +1,43 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "spanner",
+    srcs = [
+        "spanner_blob_access.go",
+        "table_client.go",
+    ],
+    importpath = "github.com/buildbarn/bb-storage/pkg/blobstore/spanner",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/blobstore",
+        "//pkg/blobstore/coder",
+        "//pkg/capabilities",
+        "//pkg/clock",
+        "//pkg/digest",
+        "//pkg/program",
+        "//pkg/util",
+        "@com_google_cloud_go_spanner//:spanner",
+        "@org_golang_google_api//iterator",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+        "@org_golang_x_sync//semaphore",
+    ],
+)
+
+go_test(
+    name = "spanner_test",
+    srcs = ["spanner_blob_access_test.go"],
+    deps = [
+        ":spanner",
+        "//internal/mock",
+        "//pkg/digest",
+        "//pkg/program",
+        "//pkg/testutil",
+        "//pkg/util",
+        "@bazel_remote_apis//build/bazel/remote/execution/v2:remote_execution_go_proto",
+        "@com_github_stretchr_testify//require",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+        "@org_uber_go_mock//gomock",
+    ],
+)

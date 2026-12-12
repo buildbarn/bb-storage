@@ -116,6 +116,19 @@ gomock(
 )
 
 gomock(
+    name = "blobstore_spanner",
+    out = "blobstore_spanner.go",
+    interfaces = ["TableClient"],
+    library = "//pkg/blobstore/spanner",
+    mock_names = {
+        "TableClient": "MockSpannerTableClient",
+    },
+    mockgen_model_library = "@org_uber_go_mock//mockgen/model",
+    mockgen_tool = "@org_uber_go_mock//mockgen",
+    package = "mock",
+)
+
+gomock(
     name = "blockdevice",
     out = "blockdevice.go",
     interfaces = ["BlockDevice"],
@@ -416,6 +429,7 @@ go_library(
         "blobstore_local.go",
         "blobstore_replication.go",
         "blobstore_sharding.go",
+        "blobstore_spanner.go",
         "blockdevice.go",
         "builder.go",
         "capabilities.go",
@@ -450,6 +464,7 @@ go_library(
         "//pkg/blobstore/coder",
         "//pkg/blobstore/local",
         "//pkg/blobstore/sharding",
+        "//pkg/blobstore/spanner",
         "//pkg/builder",
         "//pkg/cas",
         "//pkg/clock",
