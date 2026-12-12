@@ -83,7 +83,7 @@ func (p *boundedPool) releaseEncoder(e *pooledEncoder) {
 	if e.Encoder == nil {
 		return
 	}
-	e.Encoder.Reset(nil)
+	e.Reset(nil)
 	p.encoderPool.Put(e.Encoder)
 	e.Encoder = nil
 	p.encoderSem.Release(1)
@@ -93,7 +93,7 @@ func (p *boundedPool) releaseDecoder(d *pooledDecoder) {
 	if d.Decoder == nil {
 		return
 	}
-	_ = d.Decoder.Reset(nil)
+	_ = d.Reset(nil)
 	p.decoderPool.Put(d.Decoder)
 	d.Decoder = nil
 	p.decoderSem.Release(1)

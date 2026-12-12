@@ -95,7 +95,6 @@ func (nc *simpleNestedBlobAccessCreator[T]) newNestedBlobAccessBare(configuratio
 	case *pb.BlobAccessConfiguration_Sharding:
 		backends := make([]sharding.ShardBackend[T], 0, len(backend.Sharding.Shards))
 		shards := make([]sharding.Shard, 0, len(backend.Sharding.Shards))
-		keys := make([]string, 0, len(backend.Sharding.Shards))
 		var combinedDigestKeyFormat *digest.KeyFormat
 		for key, shard := range backend.Sharding.Shards {
 			backend, err := nc.NewNestedBlobAccess(shard.Backend, creator)
@@ -117,7 +116,6 @@ func (nc *simpleNestedBlobAccessCreator[T]) newNestedBlobAccessBare(configuratio
 				Key:    key,
 				Weight: shard.Weight,
 			})
-			keys = append(keys, key)
 		}
 		if combinedDigestKeyFormat == nil {
 			return BlobAccessInfo[T]{}, "", status.Errorf(codes.InvalidArgument, "Cannot create sharding blob access without any backends")
@@ -316,7 +314,7 @@ func (nc *simpleNestedBlobAccessCreator[T]) newNestedBlobAccessBare(configuratio
 					h ^= uint64(c)
 					h *= 1099511628211
 				}
-				attempt := k.Attempt
+				attempt := uint32(k.Attempt)
 				for i := 0; i < 4; i++ {
 					h ^= uint64(attempt & 0xff)
 					h *= 1099511628211
@@ -704,7 +702,7 @@ func NewCASFromConfiguration(terminationGroup program.Group, configuration *pb.C
 		cdcParametersFetcher = capabilities.NewCachingCDCParametersFetcher(cdcParametersFetcher, clock.SystemClock, cache)
 	}
 
-	var chunkBytesReader reader.Reader[[]byte] = cas.NewChunkBytesReader(chunkStorage)
+	chunkBytesReader := cas.NewChunkBytesReader(chunkStorage)
 	if chunkCacheConfiguration := configuration.GetChunkCache(); chunkCacheConfiguration != nil {
 		cache, err := lossymap.NewSimpleMapFromConfiguration[digest.Digest, []byte](
 			chunkCacheConfiguration,
@@ -725,7 +723,7 @@ func NewCASFromConfiguration(terminationGroup program.Group, configuration *pb.C
 		return ContentAddressableStorageInfo{}, util.StatusWrap(err, "Failed to create Chunk Mapping Storage")
 	}
 	chunkMappingStorage := chunkMappingStorageInfo.BlobAccess
-	var chunkMappingFetcher chunk.MappingFetcher = blobstore.NewBlobAccessMappingFetcher(chunkMappingStorage)
+	chunkMappingFetcher := blobstore.NewBlobAccessMappingFetcher(chunkMappingStorage)
 	if configuration.GetChunkMappingCache() != nil {
 		cache, err := lossymap.NewSimpleMapFromConfiguration[digest.Digest, chunk.Mapping](
 			configuration.ChunkMappingCache,
