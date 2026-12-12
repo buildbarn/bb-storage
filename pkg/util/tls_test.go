@@ -1,16 +1,24 @@
 package util_test
 
 import (
+	"context"
 	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/buildbarn/bb-storage/internal/mock"
+	jmespath_pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/jmespath"
 	configuration "github.com/buildbarn/bb-storage/pkg/proto/configuration/tls"
 	"github.com/buildbarn/bb-storage/pkg/testutil"
 	"github.com/buildbarn/bb-storage/pkg/util"
 	"github.com/stretchr/testify/require"
+
+	"go.uber.org/mock/gomock"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -274,6 +282,267 @@ func TestTLSConfigFromClientConfiguration(t *testing.T) {
 			MinVersion: tls.VersionTLS12,
 			ServerName: "example.com",
 		}, tlsConfig)
+	})
+
+	t.Run("BothInlineAndFileServerCertificateAuthorities", func(t *testing.T) {
+		_, err := util.NewTLSConfigFromClientConfiguration(
+			&configuration.ClientConfiguration{
+				ServerCertificateAuthorities: exampleCertificate,
+				ServerCertificateAuthoritiesFiles: &configuration.CertificateAuthoritiesFiles{
+					CertificatePaths: []string{exampleCertFile},
+					RefreshInterval:  durationpb.New(time.Hour),
+				},
+			},
+		)
+		testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Cannot specify both inline and file-based server certificate authorities"), err)
+	})
+
+	t.Run("InvalidServerCertificateAuthoritiesFilesMissingRefreshInterval", func(t *testing.T) {
+		_, err := util.NewTLSConfigFromClientConfiguration(
+			&configuration.ClientConfiguration{
+				ServerCertificateAuthoritiesFiles: &configuration.CertificateAuthoritiesFiles{
+					CertificatePaths: []string{exampleCertFile},
+				},
+			},
+		)
+		testutil.RequirePrefixedStatus(t, status.Error(codes.InvalidArgument, "Failed to configure server certificate authorities: Failed to parse refresh interval: "), err)
+	})
+
+	t.Run("InvalidServerCertificateAuthoritiesFilesInvalidPEM", func(t *testing.T) {
+		_, err := util.NewTLSConfigFromClientConfiguration(
+			&configuration.ClientConfiguration{
+				ServerCertificateAuthoritiesFiles: &configuration.CertificateAuthoritiesFiles{
+					CertificatePaths: []string{exampleInvalidCertFile},
+					RefreshInterval:  durationpb.New(time.Hour),
+				},
+			},
+		)
+		testutil.RequireEqualStatus(t, status.Errorf(codes.InvalidArgument, "Failed to configure server certificate authorities: Failed to initialize certificate authorities: Invalid certificate authority file %#v", exampleInvalidCertFile), err)
+	})
+
+	t.Run("ServerCertificateAuthoritiesFilesLiveHandshakeRotation", func(t *testing.T) {
+		pki1 := generateTestPKI(t, "ca1", "server.example.com", nil)
+		pki2 := generateTestPKI(t, "ca2", "server.example.com", nil)
+
+		caFile := filepath.Join(t.TempDir(), "ca.pem")
+		require.NoError(t, os.WriteFile(caFile, pki1.caPEM, 0o600))
+
+		startTLSServer := func(cert tls.Certificate) string {
+			ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+				Certificates: []tls.Certificate{cert},
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = ln.Close() })
+			go func() {
+				for {
+					conn, err := ln.Accept()
+					if err != nil {
+						return
+					}
+					go func(c net.Conn) {
+						defer c.Close()
+						_ = c.(*tls.Conn).Handshake()
+					}(conn)
+				}
+			}()
+			return ln.Addr().String()
+		}
+
+		server1Addr := startTLSServer(pki1.leafTLSCert)
+		server2Addr := startTLSServer(pki2.leafTLSCert)
+
+		ctrl := gomock.NewController(t)
+		mockClock := mock.NewMockClock(ctrl)
+		mockTicker := mock.NewMockTicker(ctrl)
+		tickChan := make(chan time.Time)
+
+		tlsConfig, rotatingPool, refreshInterval, err := util.NewTLSConfigAndRotatingRootCAsFromClientConfiguration(
+			&configuration.ClientConfiguration{
+				ServerName: "server.example.com",
+				ServerCertificateAuthoritiesFiles: &configuration.CertificateAuthoritiesFiles{
+					CertificatePaths: []string{caFile},
+					RefreshInterval:  durationpb.New(time.Minute),
+				},
+			},
+		)
+		require.NoError(t, err)
+		require.NotNil(t, rotatingPool)
+		require.Equal(t, time.Minute, refreshInterval)
+		require.True(t, tlsConfig.InsecureSkipVerify)
+		require.Nil(t, tlsConfig.RootCAs)
+		require.NotNil(t, tlsConfig.VerifyConnection)
+
+		mockClock.EXPECT().NewTicker(time.Minute).Return(mockTicker, tickChan)
+		mockTicker.EXPECT().Stop()
+
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			rotatingPool.RefreshOnInterval(ctx, mockClock, refreshInterval)
+		}()
+		t.Cleanup(func() {
+			cancel()
+			<-done
+		})
+
+		dial := func(addr string, cfg *tls.Config) error {
+			conn, err := tls.Dial("tcp", addr, cfg)
+			if err != nil {
+				return err
+			}
+			return conn.Close()
+		}
+
+		// Initial state: CA1 trusts server1, rejects server2, rejects wrong ServerName.
+		require.NoError(t, dial(server1Addr, tlsConfig))
+		require.Error(t, dial(server2Addr, tlsConfig))
+		wrongNameConfig := tlsConfig.Clone()
+		wrongNameConfig.ServerName = "other.example.com"
+		require.Error(t, dial(server1Addr, wrongNameConfig))
+
+		// Corrupt CA file on tick: retains CA1.
+		// Sending a second tick on the unbuffered channel ensures the first
+		// corrupt reload has finished before we proceed.
+		require.NoError(t, os.WriteFile(caFile, []byte("invalid pem"), 0o600))
+		tickChan <- time.Unix(1000, 0)
+		tickChan <- time.Unix(1060, 0)
+		require.NoError(t, dial(server1Addr, tlsConfig))
+
+		// Rotate CA file to CA2: server2 now succeeds and server1 is rejected.
+		poolBefore := rotatingPool.GetCertPool()
+		require.NoError(t, os.WriteFile(caFile, pki2.caPEM, 0o600))
+		tickChan <- time.Unix(1120, 0)
+		require.Eventually(t, func() bool {
+			return rotatingPool.GetCertPool() != poolBefore
+		}, 5*time.Second, 5*time.Millisecond)
+
+		require.NoError(t, dial(server2Addr, tlsConfig))
+		require.Error(t, dial(server1Addr, tlsConfig))
+	})
+
+	t.Run("ServerCertificateValidationNotSilentlyIgnored", func(t *testing.T) {
+		_, err := util.NewTLSConfigFromClientConfiguration(
+			&configuration.ClientConfiguration{
+				ServerCertificateValidation: &configuration.ServerCertificateValidation{
+					SkipHostnameVerification: true,
+				},
+			},
+		)
+		testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Cannot skip hostname verification without specifying a validation JMESPath expression"), err)
+
+		_, err = util.NewTLSConfigFromClientConfiguration(
+			&configuration.ClientConfiguration{
+				ServerCertificateValidation: &configuration.ServerCertificateValidation{
+					ValidationJmespathExpression: &jmespath_pb.Expression{
+						Expression: "`true`",
+					},
+				},
+			},
+		)
+		testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Server certificate validation JMESPath expression requires a peer verifier"), err)
+	})
+
+	t.Run("PeerVerifierAndSkipHostnameVerification", func(t *testing.T) {
+		pkiTrusted := generateTestPKI(t, "trusted", "server.example.com", nil)
+		pkiUntrusted := generateTestPKI(t, "untrusted", "server.example.com", nil)
+
+		startTLSServer := func(cert tls.Certificate) string {
+			ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+				Certificates: []tls.Certificate{cert},
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = ln.Close() })
+			go func() {
+				for {
+					conn, err := ln.Accept()
+					if err != nil {
+						return
+					}
+					go func(c net.Conn) {
+						defer c.Close()
+						_ = c.(*tls.Conn).Handshake()
+					}(conn)
+				}
+			}()
+			return ln.Addr().String()
+		}
+
+		trustedAddr := startTLSServer(pkiTrusted.leafTLSCert)
+		untrustedAddr := startTLSServer(pkiUntrusted.leafTLSCert)
+
+		dial := func(addr string, cfg *tls.Config) error {
+			conn, err := tls.Dial("tcp", addr, cfg)
+			if err != nil {
+				return err
+			}
+			return conn.Close()
+		}
+
+		// With skip_hostname_verification=true, wrong ServerName succeeds when CA and peer verifier match,
+		// but untrusted CA and failing peer verifier still fail.
+		allowVerifier := func(leaf *x509.Certificate) error {
+			if leaf.Subject.CommonName != "trusted" {
+				return errors.New("unexpected common name")
+			}
+			return nil
+		}
+		rejectVerifier := func(leaf *x509.Certificate) error {
+			return errors.New("rejected by peer verifier")
+		}
+
+		skipHostCfg, _, _, err := util.NewTLSConfigAndRotatingRootCAsFromClientConfigurationWithPeerVerifier(
+			&configuration.ClientConfiguration{
+				ServerName:                   "other.example.com",
+				ServerCertificateAuthorities: string(pkiTrusted.caPEM),
+				ServerCertificateValidation: &configuration.ServerCertificateValidation{
+					SkipHostnameVerification: true,
+					ValidationJmespathExpression: &jmespath_pb.Expression{
+						Expression: "`true`",
+					},
+				},
+			},
+			allowVerifier,
+		)
+		require.NoError(t, err)
+		require.NoError(t, dial(trustedAddr, skipHostCfg))
+		require.Error(t, dial(untrustedAddr, skipHostCfg))
+
+		rejectCfg, _, _, err := util.NewTLSConfigAndRotatingRootCAsFromClientConfigurationWithPeerVerifier(
+			&configuration.ClientConfiguration{
+				ServerName:                   "other.example.com",
+				ServerCertificateAuthorities: string(pkiTrusted.caPEM),
+				ServerCertificateValidation: &configuration.ServerCertificateValidation{
+					SkipHostnameVerification: true,
+					ValidationJmespathExpression: &jmespath_pb.Expression{
+						Expression: "`true`",
+					},
+				},
+			},
+			rejectVerifier,
+		)
+		require.NoError(t, err)
+		require.Error(t, dial(trustedAddr, rejectCfg))
+
+		// With skip_hostname_verification=false, both hostname and peer verifier are enforced.
+		strictCfg, _, _, err := util.NewTLSConfigAndRotatingRootCAsFromClientConfigurationWithPeerVerifier(
+			&configuration.ClientConfiguration{
+				ServerName:                   "server.example.com",
+				ServerCertificateAuthorities: string(pkiTrusted.caPEM),
+				ServerCertificateValidation: &configuration.ServerCertificateValidation{
+					SkipHostnameVerification: false,
+					ValidationJmespathExpression: &jmespath_pb.Expression{
+						Expression: "`true`",
+					},
+				},
+			},
+			allowVerifier,
+		)
+		require.NoError(t, err)
+		require.NoError(t, dial(trustedAddr, strictCfg))
+		wrongNameStrictCfg := strictCfg.Clone()
+		wrongNameStrictCfg.ServerName = "other.example.com"
+		require.Error(t, dial(trustedAddr, wrongNameStrictCfg))
 	})
 }
 
