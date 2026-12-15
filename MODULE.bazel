@@ -17,6 +17,9 @@ bazel_dep(name = "rules_img_sbom", version = "0.0.2")
 bazel_dep(name = "rules_img_signer_cosign", version = "0.0.3")
 bazel_dep(name = "rules_img", version = "0.3.28")
 bazel_dep(name = "rules_jsonnet", version = "0.7.2")
+
+bazel_dep(name = "rules_lint", version = "0", dev_dependency = True)
+
 bazel_dep(name = "rules_nodejs", version = "6.7.7")
 bazel_dep(name = "rules_shell", version = "0.10.0")
 bazel_dep(name = "toolchains_llvm", version = "1.13.0")
@@ -33,6 +36,13 @@ git_override(
     module_name = "bazel_remote_apis",
     commit = "e0c0554bfc8a37abf336c3e78070684367738e1d",
     remote = "https://github.com/bazelbuild/remote-apis.git",
+)
+
+git_override(
+    module_name = "rules_lint",
+    commit = "17fce4a5ce34eb0c8aded3c253e7bf9355f00921",
+    patches = ["//:patches/rules_lint/cgo-off-env.diff"],
+    remote = "https://github.com/bazel-contrib/rules_lint.git",
 )
 
 single_version_override(
