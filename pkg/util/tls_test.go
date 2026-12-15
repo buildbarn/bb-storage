@@ -2,6 +2,7 @@ package util_test
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"os"
 	"path/filepath"
 	"testing"
@@ -212,7 +213,9 @@ func TestTLSConfigFromClientConfiguration(t *testing.T) {
 			},
 		)
 		require.NoError(t, err)
-		require.Len(t, tlsConfig.RootCAs.Subjects(), 1)
+		expectedPool := x509.NewCertPool()
+		require.True(t, expectedPool.AppendCertsFromPEM([]byte(exampleCertificate)))
+		require.True(t, tlsConfig.RootCAs.Equal(expectedPool))
 	})
 
 	t.Run("InvalidServerCertificateAuthorities", func(t *testing.T) {

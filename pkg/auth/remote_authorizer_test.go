@@ -233,7 +233,8 @@ func TestRemoteAuthorizerSuccess(t *testing.T) {
 		require.Len(t, errs, 1)
 		require.NoError(t, errs[0])
 		// Different context instance, should be cached.
-		ctxOther := context.WithValue(ctx, "unused-key", "value")
+		type unusedKey struct{}
+		ctxOther := context.WithValue(ctx, unusedKey{}, "value")
 		errs = authorizer.Authorize(ctxOther, []digest.InstanceName{util.Must(digest.NewInstanceName("allow"))})
 		require.Len(t, errs, 1)
 		require.NoError(t, errs[0])
