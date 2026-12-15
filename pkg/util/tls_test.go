@@ -1,7 +1,15 @@
 package util_test
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -14,6 +22,7 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
@@ -457,5 +466,174 @@ func TestTLSConfigFromServerConfiguration(t *testing.T) {
 			/* requestClientCertificate = */ false,
 		)
 		testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Unsupported cipher suite: \"TLS_ECDHE_ECDSA_WITH_AES_257_GCM_SHA385\""), err)
+	})
+}
+
+// generateEphemeralKeyPair creates a self-signed ECDSA P-256 key pair
+// that is valid for the duration of a test run, so that the minimum
+// TLS version tests don't depend on a checked-in certificate that may
+// expire.
+func generateEphemeralKeyPair(t *testing.T, keyUsage x509.ExtKeyUsage) (string, string) {
+	t.Helper()
+	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "localhost"},
+		DNSNames:     []string{"localhost"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{keyUsage},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &privateKey.PublicKey, privateKey)
+	require.NoError(t, err)
+	keyDER, err := x509.MarshalPKCS8PrivateKey(privateKey)
+	require.NoError(t, err)
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
+		string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))
+}
+
+// newTestServerTLSConfig builds a server TLS configuration the same way
+// a Buildbarn/Bonanza server does, using an ephemeral certificate.
+func newTestServerTLSConfig(t *testing.T, minimumTLSVersion configuration.ServerConfiguration_MinimumTLSVersion, requestClientCertificate bool) *tls.Config {
+	t.Helper()
+	certificate, privateKey := generateEphemeralKeyPair(t, x509.ExtKeyUsageServerAuth)
+	tlsConfig, err := util.NewTLSConfigFromServerConfiguration(
+		&configuration.ServerConfiguration{
+			ServerKeyPair: &configuration.X509KeyPair{
+				KeyPair: &configuration.X509KeyPair_Inline_{
+					Inline: &configuration.X509KeyPair_Inline{
+						Certificate: certificate,
+						PrivateKey:  privateKey,
+					},
+				},
+			},
+			MinimumTlsVersion: minimumTLSVersion,
+		},
+		requestClientCertificate,
+	)
+	require.NoError(t, err)
+	return tlsConfig
+}
+
+// tlsHandshake performs a real TLS handshake between the provided
+// server and client configurations, returning the handshake errors of
+// both sides plus the connection state observed by the server.
+func tlsHandshake(t *testing.T, serverConfig, clientConfig *tls.Config) (clientErr, serverErr error, serverState tls.ConnectionState) {
+	t.Helper()
+	serverConn, clientConn := net.Pipe()
+	defer serverConn.Close()
+	defer clientConn.Close()
+
+	type serverResult struct {
+		err   error
+		state tls.ConnectionState
+	}
+	serverResults := make(chan serverResult, 1)
+	go func() {
+		tlsConn := tls.Server(serverConn, serverConfig)
+		err := tlsConn.Handshake()
+		serverResults <- serverResult{err: err, state: tlsConn.ConnectionState()}
+	}()
+
+	clientErr = tls.Client(clientConn, clientConfig).Handshake()
+	select {
+	case result := <-serverResults:
+		return clientErr, result.err, result.state
+	case <-time.After(30 * time.Second):
+		t.Fatal("Server handshake did not complete in time")
+		return
+	}
+}
+
+func TestTLSConfigFromServerConfigurationMinimumTLSVersion(t *testing.T) {
+	t.Run("DefaultAcceptsTLS12Client", func(t *testing.T) {
+		// Configurations that don't set minimum_tls_version must
+		// keep accepting TLS 1.2 clients, as before.
+		clientErr, serverErr, _ := tlsHandshake(t,
+			newTestServerTLSConfig(t, configuration.ServerConfiguration_TLS_VERSION_1_2, false),
+			&tls.Config{InsecureSkipVerify: true, MaxVersion: tls.VersionTLS12})
+		require.NoError(t, clientErr)
+		require.NoError(t, serverErr)
+	})
+
+	t.Run("DefaultAcceptsTLS13Client", func(t *testing.T) {
+		clientErr, serverErr, _ := tlsHandshake(t,
+			newTestServerTLSConfig(t, configuration.ServerConfiguration_TLS_VERSION_1_2, false),
+			&tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS13})
+		require.NoError(t, clientErr)
+		require.NoError(t, serverErr)
+	})
+
+	t.Run("TLS13RefusesTLS12Client", func(t *testing.T) {
+		// A client that is unable to negotiate TLS 1.3 must be
+		// turned away by both the server and the client side of
+		// the handshake.
+		clientErr, serverErr, _ := tlsHandshake(t,
+			newTestServerTLSConfig(t, configuration.ServerConfiguration_TLS_VERSION_1_3, false),
+			&tls.Config{InsecureSkipVerify: true, MaxVersion: tls.VersionTLS12})
+		require.Error(t, clientErr)
+		require.Error(t, serverErr)
+	})
+
+	t.Run("TLS13AcceptsTLS13Client", func(t *testing.T) {
+		clientErr, serverErr, serverState := tlsHandshake(t,
+			newTestServerTLSConfig(t, configuration.ServerConfiguration_TLS_VERSION_1_3, false),
+			&tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS13})
+		require.NoError(t, clientErr)
+		require.NoError(t, serverErr)
+		require.Equal(t, uint16(tls.VersionTLS13), serverState.Version)
+	})
+
+	t.Run("TLS13PreservesClientCertificateAuthentication", func(t *testing.T) {
+		// Raising the minimum TLS version must not weaken or
+		// remove the request for a client certificate.
+		clientCertificate, clientPrivateKey := generateEphemeralKeyPair(t, x509.ExtKeyUsageClientAuth)
+		clientKeyPair, err := tls.X509KeyPair([]byte(clientCertificate), []byte(clientPrivateKey))
+		require.NoError(t, err)
+		clientErr, serverErr, serverState := tlsHandshake(t,
+			newTestServerTLSConfig(t, configuration.ServerConfiguration_TLS_VERSION_1_3, true),
+			&tls.Config{
+				InsecureSkipVerify: true,
+				MinVersion:         tls.VersionTLS13,
+				Certificates:       []tls.Certificate{clientKeyPair},
+			})
+		require.NoError(t, clientErr)
+		require.NoError(t, serverErr)
+		require.Len(t, serverState.PeerCertificates, 1)
+	})
+
+	t.Run("UnknownMinimumTLSVersionIsRejected", func(t *testing.T) {
+		// A configuration that requests a minimum TLS version
+		// this binary doesn't implement must be rejected, rather
+		// than falling back to a weaker minimum.
+		certificate, privateKey := generateEphemeralKeyPair(t, x509.ExtKeyUsageServerAuth)
+		tlsConfig, err := util.NewTLSConfigFromServerConfiguration(
+			&configuration.ServerConfiguration{
+				ServerKeyPair: &configuration.X509KeyPair{
+					KeyPair: &configuration.X509KeyPair_Inline_{
+						Inline: &configuration.X509KeyPair_Inline{
+							Certificate: certificate,
+							PrivateKey:  privateKey,
+						},
+					},
+				},
+				MinimumTlsVersion: configuration.ServerConfiguration_MinimumTLSVersion(12345),
+			},
+			/* requestClientCertificate = */ false,
+		)
+		require.Nil(t, tlsConfig)
+		testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Failed to configure server TLS: Unsupported minimum TLS version: 12345"), err)
+	})
+
+	t.Run("UnknownMinimumTLSVersionNameIsRejectedWhenParsingConfiguration", func(t *testing.T) {
+		// Configuration files are written as JSON. A minimum TLS
+		// version name that isn't understood must not be accepted
+		// silently.
+		var serverConfiguration configuration.ServerConfiguration
+		require.NoError(t, protojson.Unmarshal([]byte(`{"minimumTlsVersion":"TLS_VERSION_1_3"}`), &serverConfiguration))
+		require.Equal(t, configuration.ServerConfiguration_TLS_VERSION_1_3, serverConfiguration.MinimumTlsVersion)
+		require.Error(t, protojson.Unmarshal([]byte(`{"minimumTlsVersion":"TLS_VERSION_1_4"}`), &serverConfiguration))
 	})
 }

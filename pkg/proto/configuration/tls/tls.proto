@@ -63,6 +63,26 @@ message ServerConfiguration {
 
   // x509 Key-Pair to use for server TLS.
   X509KeyPair server_key_pair = 4;
+
+  // Version of the TLS protocol accepted from clients.
+  enum MinimumTLSVersion {
+    // Accept TLS 1.2 and higher. This is the default, so that
+    // configurations that predate this option keep working.
+    TLS_VERSION_1_2 = 0;
+
+    // Refuse TLS 1.2 and lower; accept TLS 1.3 and higher.
+    TLS_VERSION_1_3 = 1;
+  }
+
+  // Minimum version of the TLS protocol accepted from clients. When
+  // left unset, TLS 1.2 is used. Configurations that need TLS 1.3 to
+  // be enforced should set this to TLS_VERSION_1_3, which causes
+  // clients offering only TLS 1.2 or lower to be refused.
+  //
+  // Values that are not understood by this version of the server are
+  // rejected, so that a newer configuration never silently falls back
+  // to a weaker minimum.
+  MinimumTLSVersion minimum_tls_version = 5;
 }
 
 message X509KeyPair {

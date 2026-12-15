@@ -69,6 +69,22 @@ func getBaseTLSConfig(cipherSuites []string) (*tls.Config, error) {
 	return &tlsConfig, nil
 }
 
+// getMinimumTLSVersion converts the configured minimum TLS version to
+// the value used by the Go TLS library. Unrecognized values are
+// rejected, so that a configuration that requests a stricter minimum
+// than this binary implements never results in a weaker minimum being
+// used instead.
+func getMinimumTLSVersion(minimumTLSVersion pb.ServerConfiguration_MinimumTLSVersion) (uint16, error) {
+	switch minimumTLSVersion {
+	case pb.ServerConfiguration_TLS_VERSION_1_2:
+		return tls.VersionTLS12, nil
+	case pb.ServerConfiguration_TLS_VERSION_1_3:
+		return tls.VersionTLS13, nil
+	default:
+		return 0, status.Errorf(codes.InvalidArgument, "Unsupported minimum TLS version: %d", minimumTLSVersion)
+	}
+}
+
 func updateTLSCertificateExpiry(cert *tls.Certificate, certificateUsage string) error {
 	// Expose Prometheus metrics on certificate expiration.
 	leaf, err := x509.ParseCertificate(cert.Certificate[0])
@@ -205,6 +221,11 @@ func NewTLSConfigFromServerConfiguration(configuration *pb.ServerConfiguration, 
 	if err != nil {
 		return nil, err
 	}
+	minimumTLSVersion, err := getMinimumTLSVersion(configuration.MinimumTlsVersion)
+	if err != nil {
+		return nil, StatusWrapWithCode(err, codes.InvalidArgument, "Failed to configure server TLS")
+	}
+	tlsConfig.MinVersion = minimumTLSVersion
 	if requestClientCertificate {
 		tlsConfig.ClientAuth = tls.RequestClientCert
 	}
