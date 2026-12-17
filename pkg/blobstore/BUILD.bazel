@@ -21,6 +21,7 @@ go_library(
         "get_reduced_action_digest.go",
         "hierarchical_instance_names_blob_access.go",
         "metrics_blob_access.go",
+        "put_concurrency_limiting_blob_access.go",
         "read_canarying_blob_access.go",
         "visit_topologically_sorted_tree.go",
         "zip_reading_blob_access.go",
@@ -44,6 +45,7 @@ go_library(
         "@org_golang_google_protobuf//encoding/protowire",
         "@org_golang_google_protobuf//proto",
         "@org_golang_google_protobuf//types/known/timestamppb",
+        "@org_golang_x_sync//semaphore",
     ],
 )
 
@@ -56,6 +58,7 @@ go_test(
         "demultiplexing_blob_access_test.go",
         "existence_caching_blob_access_test.go",
         "hierarchical_instance_names_blob_access_test.go",
+        "put_concurrency_limiting_blob_access_test.go",
         "read_canarying_blob_access_test.go",
         "visit_topologically_sorted_tree_test.go",
         "zip_reading_blob_access_test.go",
