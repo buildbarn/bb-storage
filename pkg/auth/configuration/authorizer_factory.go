@@ -72,7 +72,7 @@ func (BaseAuthorizerFactory) NewAuthorizerFromConfiguration(config *pb.Authorize
 			grpcClient,
 			policy.Remote.Scope,
 			clock.SystemClock,
-			eviction.NewMetricsSet(evictionSet, "remote_authorizer"),
+			eviction.NewMetricsSet(evictionSet, "RemoteAuthorizer"),
 			int(policy.Remote.MaximumCacheSize),
 		), nil
 	default:
