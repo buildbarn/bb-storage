@@ -50,17 +50,17 @@ func TestContentAddressableStorageServerBatchReadBlobsSuccess(t *testing.T) {
 		InstanceName: "ubuntu1804",
 	}
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 
 	singleChunkParameters := &remoteexecution.RepMaxCdcParams{MinChunkSizeBytes: 1 << 20, HorizonSizeBytes: 2 << 20}
 	cdcParametersFetcher.EXPECT().FetchCDCParameters(gomock.Any(), mustNewInstanceName("ubuntu1804")).Return(singleChunkParameters, nil).Times(1)
 	a := make([]byte, 123)
-	chunkStorage.EXPECT().Get(ctx, digest1).Return(chunk.NewChunk(a), nil)
+	chunkStorage.EXPECT().Get(ctx, digest1).Return(chunk.NewMaybeChunkFromChunk(chunk.NewChunk(a)), nil)
 	b := make([]byte, 234)
-	chunkStorage.EXPECT().Get(ctx, digest2).Return(chunk.NewChunk(b), nil)
-	chunkStorage.EXPECT().Get(ctx, digest3).Return(nil, status.Error(codes.NotFound, "The object you requested could not be found"))
+	chunkStorage.EXPECT().Get(ctx, digest2).Return(chunk.NewMaybeChunkFromChunk(chunk.NewChunk(b)), nil)
+	chunkStorage.EXPECT().Get(ctx, digest3).Return(chunk.MaybeChunk{}, status.Error(codes.NotFound, "The object you requested could not be found"))
 
 	maximumMessageSizeBytes := 4 << 20
 	readerPutter := mock.NewMockReaderPutter(ctrl)
@@ -115,7 +115,7 @@ func TestContentAddressableStorageServerBatchReadBlobsFailure(t *testing.T) {
 		InstanceName: "ubuntu1804",
 	}
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 
@@ -138,7 +138,7 @@ func TestContentAddressableStorageServerBatchReadBlobsZSTD(t *testing.T) {
 		AcceptableCompressors: []remoteexecution.Compressor_Value{remoteexecution.Compressor_ZSTD},
 	}
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 	readerPutter := mock.NewMockReaderPutter(ctrl)
@@ -149,7 +149,7 @@ func TestContentAddressableStorageServerBatchReadBlobsZSTD(t *testing.T) {
 		gomock.Any(),
 		mustNewInstanceName("ubuntu1804"),
 	).Return(params, nil)
-	chunkStorage.EXPECT().Get(ctx, digest1).Return(chunk.NewChunk(data), nil)
+	chunkStorage.EXPECT().Get(ctx, digest1).Return(chunk.NewMaybeChunkFromChunk(chunk.NewChunk(data)), nil)
 
 	contentAddressableStorageServer := grpcservers.NewContentAddressableStorageServer(chunkStorage, chunkMappingStorage, cdcParametersFetcher, readerPutter, allowAllAuthorizer, allowAllAuthorizer, 4<<20, 1000)
 
@@ -185,7 +185,7 @@ func TestContentAddressableStorageServerBatchUpdateBlobs(t *testing.T) {
 		InstanceName: "ubuntu1804",
 	}
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 	readerPutter := mock.NewMockReaderPutter(ctrl)
@@ -195,18 +195,26 @@ func TestContentAddressableStorageServerBatchUpdateBlobs(t *testing.T) {
 		mustNewInstanceName("ubuntu1804"),
 	).Return(&remoteexecution.RepMaxCdcParams{MinChunkSizeBytes: 1 << 20, HorizonSizeBytes: 2 << 20}, nil)
 	chunkStorage.EXPECT().Put(ctx, digest1, gomock.Cond(func(x any) bool {
-		chunk, ok := x.(*chunk.Chunk)
+		mc, ok := x.(chunk.MaybeChunk)
 		if !ok {
 			return false
 		}
-		return bytes.Equal(chunk.GetBytes(), []byte("Hello"))
+		c, err := mc.GetChunk()
+		if err != nil {
+			return false
+		}
+		return bytes.Equal(c.GetBytes(), []byte("Hello"))
 	})).Return(nil)
 	chunkStorage.EXPECT().Put(ctx, digest2, gomock.Cond(func(x any) bool {
-		chunk, ok := x.(*chunk.Chunk)
+		mc, ok := x.(chunk.MaybeChunk)
 		if !ok {
 			return false
 		}
-		return bytes.Equal(chunk.GetBytes(), []byte("World"))
+		c, err := mc.GetChunk()
+		if err != nil {
+			return false
+		}
+		return bytes.Equal(c.GetBytes(), []byte("World"))
 	})).Return(status.Error(codes.Internal, "Hard disk has a case of the Mondays"))
 
 	contentAddressableStorageServer := grpcservers.NewContentAddressableStorageServer(chunkStorage, chunkMappingStorage, cdcParametersFetcher, readerPutter, allowAllAuthorizer, allowAllAuthorizer, 4<<20, 1000)
@@ -239,7 +247,7 @@ func TestContentAddressableStorageServerBatchUpdateBlobsTooLarge(t *testing.T) {
 	data := zstd.Encode(bytes.Repeat([]byte("A"), 100))
 	digest1 := digest.MustNewDigest("ubuntu1804", remoteexecution.DigestFunction_MD5, "e6065c4aa2ab1603008fc18410f579d4", 1<<20)
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 	params := &remoteexecution.RepMaxCdcParams{MinChunkSizeBytes: 1 << 20, HorizonSizeBytes: 2 << 20}
@@ -285,7 +293,7 @@ func TestContentAddressableStorageServerBatchUpdateBlobsMultiChunk(t *testing.T)
 		InstanceName: "ubuntu1804",
 	}
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 	readerPutter := mock.NewMockReaderPutter(ctrl)
@@ -330,7 +338,7 @@ func TestContentAddressableStorageServerBatchUpdateBlobsZSTD(t *testing.T) {
 	data := []byte("Hello")
 	digest1 := digest.MustNewDigest("ubuntu1804", remoteexecution.DigestFunction_MD5, "8b1a9953c4611296a827abf8c47804d7", 5)
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 	readerPutter := mock.NewMockReaderPutter(ctrl)
@@ -375,7 +383,7 @@ func TestContentAddressableStorageServerBatchUpdateBlobsCorruptZSTD(t *testing.T
 
 	// Decompression must fail before any interaction with the
 	// Content Addressable Storage takes place.
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 	readerPutter := mock.NewMockReaderPutter(ctrl)
@@ -420,7 +428,7 @@ func TestContentAddressableStorageServerFindMissingBlobs(t *testing.T) {
 		},
 	}
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 
@@ -450,7 +458,7 @@ func TestContentAddressableStorageServerFindMissingBlobsEmptyBlob(t *testing.T) 
 		BlobDigests:  []*remoteexecution.Digest{emptyDigest.GetProto()},
 	}
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 
@@ -491,7 +499,7 @@ func TestContentAddressableStorageServerBatchReadBlobsEmptyBlob(t *testing.T) {
 				AcceptableCompressors: []remoteexecution.Compressor_Value{tc.compressor},
 			}
 
-			chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+			chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 			chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 			cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 			zstdPool := zstd.NewPoolFromConfiguration(nil)
@@ -543,7 +551,7 @@ func TestContentAddressableStorageServerBatchUpdateBlobsEmptyBlob(t *testing.T) 
 		t.Run(tc.name, func(t *testing.T) {
 			ctrl, ctx := gomock.WithContext(context.Background(), t)
 
-			chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+			chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 			chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 			cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 			readerPutter := mock.NewMockReaderPutter(ctrl)
@@ -621,7 +629,7 @@ func TestContentAddressableStorageServerSplitBlob(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 	cdcParametersFetcher.EXPECT().FetchCDCParameters(
@@ -657,7 +665,7 @@ func TestContentAddressableStorageServerSplitBlobSingleChunk(t *testing.T) {
 		DigestFunction: remoteexecution.DigestFunction_SHA256,
 	}
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 
@@ -687,7 +695,7 @@ func TestContentAddressableStorageServerSplitBlobNotFound(t *testing.T) {
 		DigestFunction: remoteexecution.DigestFunction_SHA256,
 	}
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 
@@ -741,7 +749,7 @@ func TestContentAddressableStorageServerSpliceBlob(t *testing.T) {
 	expectedChunkMapping, err := chunk.NewMappingFromDigests([]digest.Digest{chunk1Digest, chunk2Digest}, 16, false)
 	require.NoError(t, err)
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 	chunkMappingStorage.EXPECT().Put(ctx, blobDigest, expectedChunkMapping).Return(nil)
@@ -764,7 +772,7 @@ func TestContentAddressableStorageServerRegisterChunkMappingSingleChunk(t *testi
 	// so such registrations are rejected outright.
 	blobDigest := digest.MustNewDigest("my_instance_name", remoteexecution.DigestFunction_SHA256, "e1bb3ab0d9402ae576a4f07d81f314f90a3e70672f5da6c21647e8ab507e511b", 18)
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 	readerPutter := mock.NewMockReaderPutter(ctrl)
@@ -797,7 +805,7 @@ func TestContentAddressableStorageServerRegisterChunkMappingSmallBlob(t *testing
 	chunk1Digest := digest.MustNewDigest("my_instance_name", remoteexecution.DigestFunction_SHA256, "409a7f83ac6b31dc8c77e3ec18038f209bd2f545e0f4177c2e2381aa4e067b49", 9)
 	chunk2Digest := digest.MustNewDigest("my_instance_name", remoteexecution.DigestFunction_SHA256, "0479688f99e8cbc70291ce272876ff8e0db71a0889daf2752884b0996056b4a0", 9)
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 	readerPutter := mock.NewMockReaderPutter(ctrl)
@@ -823,7 +831,7 @@ func TestContentAddressableStorageServerRegisterChunkMappingSizeOverflow(t *test
 	// to a total size of 2^64 + 16 bytes, which wraps around to 16. The
 	// server should reject such lists instead of treating them as
 	// composing into a blob of 16 bytes.
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 

@@ -24,7 +24,7 @@ func TestCompletenessCheckingBlobAccess(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
 
 	actionCache := mock.NewMockBlobAccess[*remoteexecution.ActionResult](ctrl)
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 	treeReader := mock.NewMockStreamReader(ctrl)

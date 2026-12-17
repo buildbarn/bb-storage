@@ -24,7 +24,7 @@ import (
 
 func TestReaderPutterSingleChunk(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 
 	data := []byte("Hello")
@@ -39,7 +39,7 @@ func TestReaderPutterSingleChunk(t *testing.T) {
 
 func TestReaderPutterMultipleChunks(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 
 	// The input is slightly larger than twice the minimum chunk size,
@@ -57,15 +57,23 @@ func TestReaderPutterMultipleChunks(t *testing.T) {
 	chunkStorage.EXPECT().FindMissing(ctx, expectedChunkMapping.GetDigestAtIndex(d.GetInstanceName(), 0).ToSingletonSet()).Return(expectedChunkMapping.GetDigestAtIndex(d.GetInstanceName(), 0).ToSingletonSet(), nil)
 	chunkStorage.EXPECT().FindMissing(ctx, expectedChunkMapping.GetDigestAtIndex(d.GetInstanceName(), 1).ToSingletonSet()).Return(expectedChunkMapping.GetDigestAtIndex(d.GetInstanceName(), 1).ToSingletonSet(), nil)
 	chunkStorage.EXPECT().Put(ctx, expectedChunkMapping.GetDigestAtIndex(d.GetInstanceName(), 0), gomock.Cond(func(x any) bool {
-		chunk, ok := x.(*chunk.Chunk)
+		mc, ok := x.(chunk.MaybeChunk)
 		if !ok {
+			return false
+		}
+		chunk, err := mc.GetChunk()
+		if err != nil {
 			return false
 		}
 		return bytes.Equal(chunk.GetBytes(), data[:77])
 	})).Return(nil)
 	chunkStorage.EXPECT().Put(ctx, expectedChunkMapping.GetDigestAtIndex(d.GetInstanceName(), 1), gomock.Cond(func(x any) bool {
-		chunk, ok := x.(*chunk.Chunk)
+		mc, ok := x.(chunk.MaybeChunk)
 		if !ok {
+			return false
+		}
+		chunk, err := mc.GetChunk()
+		if err != nil {
 			return false
 		}
 		return bytes.Equal(chunk.GetBytes(), data[77:])
@@ -110,7 +118,7 @@ func TestReaderPutterRejectsBadDigests(t *testing.T) {
 		for _, tc := range tests {
 			t.Run(size.name+"/"+tc.name, func(t *testing.T) {
 				ctrl, ctx := gomock.WithContext(context.Background(), t)
-				chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+				chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 				chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 				chunkStorage.EXPECT().FindMissing(gomock.Any(), gomock.Any()).Return(digest.EmptySet, nil).AnyTimes()
 				chunkStorage.EXPECT().Put(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
@@ -123,7 +131,7 @@ func TestReaderPutterRejectsBadDigests(t *testing.T) {
 
 func TestReaderPutterEmptyStream(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 
 	// An empty stream contains no chunks at all, so neither the Chunk
@@ -136,7 +144,7 @@ func TestReaderPutterEmptyStream(t *testing.T) {
 
 func TestReaderPutterPropagatesChunkStorageErrors(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 
 	data := []byte("Hello")
@@ -152,7 +160,7 @@ func TestReaderPutterPropagatesChunkStorageErrors(t *testing.T) {
 
 func TestReaderPutterPropagatesChunkMappingStorageErrors(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 
 	// The input is slightly larger than twice the minimum chunk size,
@@ -175,7 +183,7 @@ func TestReaderPutterPropagatesChunkMappingStorageErrors(t *testing.T) {
 
 func TestReaderPutterPropagatesStreamErrors(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 
 	d := digest.MustNewDigest("instance", remoteexecution.DigestFunction_MD5, "8b1a9953c4611296a827abf8c47804d7", 5)
@@ -219,7 +227,7 @@ func FuzzReaderPutter(f *testing.F) {
 		}
 
 		ctrl, ctx := gomock.WithContext(context.Background(), t)
-		chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+		chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 		chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 
 		type storedChunk struct {
@@ -235,7 +243,11 @@ func FuzzReaderPutter(f *testing.F) {
 			},
 		).AnyTimes()
 		chunkStorage.EXPECT().Put(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-			func(ctx context.Context, d digest.Digest, c *chunk.Chunk) error {
+			func(ctx context.Context, d digest.Digest, mc chunk.MaybeChunk) error {
+				c, err := mc.GetChunk()
+				if err != nil {
+					return err
+				}
 				chunks = append(chunks, storedChunk{digest: d, chunk: c})
 				return nil
 			},

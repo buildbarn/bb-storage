@@ -20,7 +20,7 @@ type csBlobReplicatorCreator struct {
 // be provided to NewBlobReplicatorFromConfiguration() to construct a
 // BlobReplicator that is suitable for replicating Chunk Storage
 // objects.
-func NewCSBlobReplicatorCreator(grpcClientFactory grpc.ClientFactory) BlobReplicatorCreator[*chunk.Chunk] {
+func NewCSBlobReplicatorCreator(grpcClientFactory grpc.ClientFactory) BlobReplicatorCreator[chunk.MaybeChunk] {
 	return &csBlobReplicatorCreator{
 		grpcClientFactory: grpcClientFactory,
 	}
@@ -30,7 +30,7 @@ func (csBlobReplicatorCreator) GetStorageTypeName() string {
 	return "cs"
 }
 
-func (brc *csBlobReplicatorCreator) NewCustomBlobReplicator(terminationGroup program.Group, configuration *pb.BlobReplicatorConfiguration, source blobstore.BlobAccess[*chunk.Chunk], sink BlobAccessInfo[*chunk.Chunk]) (replication.BlobReplicator[*chunk.Chunk], error) {
+func (brc *csBlobReplicatorCreator) NewCustomBlobReplicator(terminationGroup program.Group, configuration *pb.BlobReplicatorConfiguration, source blobstore.BlobAccess[chunk.MaybeChunk], sink BlobAccessInfo[chunk.MaybeChunk]) (replication.BlobReplicator[chunk.MaybeChunk], error) {
 	switch mode := configuration.Mode.(type) {
 	case *pb.BlobReplicatorConfiguration_Deduplicating:
 		base, err := NewBlobReplicatorFromConfiguration(terminationGroup, mode.Deduplicating, source, sink, brc)

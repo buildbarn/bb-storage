@@ -10,21 +10,25 @@ import (
 )
 
 type chunkBytesReader struct {
-	chunkStorage blobstore.BlobAccess[*chunk.Chunk]
+	chunkStorage blobstore.BlobAccess[chunk.MaybeChunk]
 }
 
 // NewChunkBytesReader creates a Reader that returns the decompressed
 // bytes of chunks fetched from a Chunk Storage (CS).
-func NewChunkBytesReader(chunkStorage blobstore.BlobAccess[*chunk.Chunk]) reader.Reader[[]byte] {
+func NewChunkBytesReader(chunkStorage blobstore.BlobAccess[chunk.MaybeChunk]) reader.Reader[[]byte] {
 	return &chunkBytesReader{
 		chunkStorage: chunkStorage,
 	}
 }
 
 func (r *chunkBytesReader) Read(ctx context.Context, d digest.Digest) ([]byte, error) {
-	chunk, err := r.chunkStorage.Get(ctx, d)
+	mc, err := r.chunkStorage.Get(ctx, d)
 	if err != nil {
 		return nil, err
 	}
-	return chunk.GetBytes(), nil
+	c, err := mc.GetChunk()
+	if err != nil {
+		return nil, err
+	}
+	return c.GetBytes(), nil
 }

@@ -45,7 +45,7 @@ type csBlobAccessCreator struct {
 // NewCSBlobAccessCreator creates a BlobAccessCreator that can be
 // provided to NewBlobAccessFromConfiguration() to construct a
 // BlobAccess that is suitable for accessing the Chunk Storage.
-func NewCSBlobAccessCreator(grpcClientFactory grpc.ClientFactory, maximumMessageSizeBytes int) BlobAccessCreator[*chunk.Chunk] {
+func NewCSBlobAccessCreator(grpcClientFactory grpc.ClientFactory, maximumMessageSizeBytes int) BlobAccessCreator[chunk.MaybeChunk] {
 	return &csBlobAccessCreator{
 		csBlobReplicatorCreator: csBlobReplicatorCreator{
 			grpcClientFactory: grpcClientFactory,
@@ -62,30 +62,30 @@ func (csBlobAccessCreator) GetDefaultCapabilitiesProvider() capabilities.Provide
 	return csCapabilitiesProvider
 }
 
-func (csBlobAccessCreator) GetBinaryCoder() coder.Coder[*chunk.Chunk, []byte] {
-	return coder.NewChunkCoder()
+func (csBlobAccessCreator) GetBinaryCoder() coder.Coder[chunk.MaybeChunk, []byte] {
+	return coder.JoinCoders(coder.NewMaybeChunkCoder(), coder.NewChunkCoder())
 }
 
 func (csBlobAccessCreator) NewBlockListGrowthPolicy(currentBlocks, newBlocks int) (local.BlockListGrowthPolicy, error) {
 	return local.NewImmutableBlockListGrowthPolicy(currentBlocks, newBlocks), nil
 }
 
-func (bac *csBlobAccessCreator) NewHierarchicalInstanceNamesLocalBlobAccess(keyLocationMap local.KeyLocationMap, blockReferenceResolver local.BlockReferenceResolver, locationBlobMap local.LocationBlobMap, globalLock *sync.RWMutex, capabilitiesProvider capabilities.Provider) (blobstore.BlobAccess[*chunk.Chunk], error) {
+func (bac *csBlobAccessCreator) NewHierarchicalInstanceNamesLocalBlobAccess(keyLocationMap local.KeyLocationMap, blockReferenceResolver local.BlockReferenceResolver, locationBlobMap local.LocationBlobMap, globalLock *sync.RWMutex, capabilitiesProvider capabilities.Provider) (blobstore.BlobAccess[chunk.MaybeChunk], error) {
 	return local.NewHierarchicalCSBlobAccess(keyLocationMap, blockReferenceResolver, locationBlobMap, globalLock, capabilitiesProvider, bac.GetBinaryCoder()), nil
 }
 
-func (bac *csBlobAccessCreator) NewCustomBlobAccess(terminationGroup program.Group, configuration *pb.BlobAccessConfiguration, nestedCreator NestedBlobAccessCreator[*chunk.Chunk]) (BlobAccessInfo[*chunk.Chunk], string, error) {
+func (bac *csBlobAccessCreator) NewCustomBlobAccess(terminationGroup program.Group, configuration *pb.BlobAccessConfiguration, nestedCreator NestedBlobAccessCreator[chunk.MaybeChunk]) (BlobAccessInfo[chunk.MaybeChunk], string, error) {
 	switch backend := configuration.Backend.(type) {
 	case *pb.BlobAccessConfiguration_Grpc:
 		grpc := backend.Grpc
 		client, err := bac.grpcClientFactory.NewClientFromConfiguration(grpc.Client, terminationGroup)
 		if err != nil {
-			return BlobAccessInfo[*chunk.Chunk]{}, "", err
+			return BlobAccessInfo[chunk.MaybeChunk]{}, "", err
 		}
 		ba := grpcclients.NewCSBlobAccess(client, backend.Grpc.EnableCompression)
 		// TODO: Should we provide a configuration option, so
 		// that digest.KeyWithoutInstance can be used?
-		return BlobAccessInfo[*chunk.Chunk]{
+		return BlobAccessInfo[chunk.MaybeChunk]{
 			BlobAccess:      ba,
 			DigestKeyFormat: digest.KeyWithInstance,
 		}, "grpc", nil
@@ -105,7 +105,7 @@ func (bac *csBlobAccessCreator) NewCustomBlobAccess(terminationGroup program.Gro
 			),
 		)
 		if err != nil {
-			return BlobAccessInfo[*chunk.Chunk]{}, "", err
+			return BlobAccessInfo[chunk.MaybeChunk]{}, "", err
 		}
 
 		var contentAddressableStorageInfo ContentAddressableStorageInfo
@@ -118,28 +118,28 @@ func (bac *csBlobAccessCreator) NewCustomBlobAccess(terminationGroup program.Gro
 
 		awsConfig, err := aws.NewConfigFromConfiguration(backend.ReferenceExpanding.AwsSession, "S3ReferenceExpandingBlobAccess")
 		if err != nil {
-			return BlobAccessInfo[*chunk.Chunk]{}, "", util.StatusWrap(err, "Failed to create AWS config")
+			return BlobAccessInfo[chunk.MaybeChunk]{}, "", util.StatusWrap(err, "Failed to create AWS config")
 		}
 
 		roundTripper, err := http_client.NewRoundTripperFromConfiguration(backend.ReferenceExpanding.HttpClient)
 		if err != nil {
-			return BlobAccessInfo[*chunk.Chunk]{}, "", util.StatusWrap(err, "Failed to create HTTP client")
+			return BlobAccessInfo[chunk.MaybeChunk]{}, "", util.StatusWrap(err, "Failed to create HTTP client")
 		}
 
 		var gcsClient gcp.StorageClient
 		if gcpClientOptions := backend.ReferenceExpanding.GcpClientOptions; gcpClientOptions != nil {
 			clientOptions, err := gcp.NewClientOptionsFromConfiguration(gcpClientOptions, "GCSReferenceExpandingBlobAccess")
 			if err != nil {
-				return BlobAccessInfo[*chunk.Chunk]{}, "", util.StatusWrap(err, "Failed to create GCP client options")
+				return BlobAccessInfo[chunk.MaybeChunk]{}, "", util.StatusWrap(err, "Failed to create GCP client options")
 			}
 			client, err := storage.NewClient(context.Background(), clientOptions...)
 			if err != nil {
-				return BlobAccessInfo[*chunk.Chunk]{}, "", util.StatusWrap(err, "Failed to create GCS client")
+				return BlobAccessInfo[chunk.MaybeChunk]{}, "", util.StatusWrap(err, "Failed to create GCS client")
 			}
 			gcsClient = gcp.NewWrappedStorageClient(client)
 		}
 
-		return BlobAccessInfo[*chunk.Chunk]{
+		return BlobAccessInfo[chunk.MaybeChunk]{
 			BlobAccess: referenceexpanding.NewReferenceExpandingBlobAccess(
 				indirectContentAddressableStorage.BlobAccess,
 				contentAddressableStorageInfo.ReadInfo,
@@ -153,10 +153,10 @@ func (bac *csBlobAccessCreator) NewCustomBlobAccess(terminationGroup program.Gro
 			DigestKeyFormat: indirectContentAddressableStorage.DigestKeyFormat,
 		}, "reference_expanding", nil
 	default:
-		return BlobAccessInfo[*chunk.Chunk]{}, "", status.Error(codes.InvalidArgument, "Configuration did not contain a supported storage backend")
+		return BlobAccessInfo[chunk.MaybeChunk]{}, "", status.Error(codes.InvalidArgument, "Configuration did not contain a supported storage backend")
 	}
 }
 
-func (csBlobAccessCreator) WrapTopLevelBlobAccess(blobAccess blobstore.BlobAccess[*chunk.Chunk]) blobstore.BlobAccess[*chunk.Chunk] {
+func (csBlobAccessCreator) WrapTopLevelBlobAccess(blobAccess blobstore.BlobAccess[chunk.MaybeChunk]) blobstore.BlobAccess[chunk.MaybeChunk] {
 	return blobAccess
 }

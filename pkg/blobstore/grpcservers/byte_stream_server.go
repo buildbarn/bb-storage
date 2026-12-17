@@ -20,7 +20,7 @@ import (
 )
 
 type byteStreamServer struct {
-	chunkStorage         blobstore.BlobAccess[*chunk.Chunk]
+	chunkStorage         blobstore.BlobAccess[chunk.MaybeChunk]
 	chunkMappingStorage  blobstore.BlobAccess[chunk.Mapping]
 	cdcParametersFetcher capabilities.CDCParametersFetcher
 	zstdPool             zstd.Pool
@@ -30,7 +30,7 @@ type byteStreamServer struct {
 // NewByteStreamServer creates a GRPC service for reading blobs from and
 // writing blobs to the Chunk Storage (CS) and Chunk Mapping Storage (CMS).
 // It is used by Bazel to access the Content Addressable Storage (CAS).
-func NewByteStreamServer(chunkStorage blobstore.BlobAccess[*chunk.Chunk], chunkMappingStorage blobstore.BlobAccess[chunk.Mapping], cdcParametersFetcher capabilities.CDCParametersFetcher, zstdPool zstd.Pool, readerPutter cas.ReaderPutter) bytestream.ByteStreamServer {
+func NewByteStreamServer(chunkStorage blobstore.BlobAccess[chunk.MaybeChunk], chunkMappingStorage blobstore.BlobAccess[chunk.Mapping], cdcParametersFetcher capabilities.CDCParametersFetcher, zstdPool zstd.Pool, readerPutter cas.ReaderPutter) bytestream.ByteStreamServer {
 	return &byteStreamServer{
 		chunkStorage:         chunkStorage,
 		chunkMappingStorage:  chunkMappingStorage,
@@ -78,11 +78,12 @@ func (s *byteStreamServer) Read(in *bytestream.ReadRequest, out bytestream.ByteS
 		}
 		i, chunkOffset := chunkMapping.FindChunkOffset(uint64(in.ReadOffset))
 		for ; i < chunkMapping.Length(); i++ {
-			chunk, err := s.chunkStorage.Get(ctx, chunkMapping.GetDigestAtIndex(d.GetInstanceName(), i))
+			chunkDigest := chunkMapping.GetDigestAtIndex(d.GetInstanceName(), i)
+			mc, err := s.chunkStorage.Get(ctx, chunkDigest)
 			if err != nil {
 				return err
 			}
-			if err := s.sendChunk(out, chunk, chunkOffset, compressor); err != nil {
+			if err := s.sendChunk(out, mc, chunkOffset, compressor); err != nil {
 				return err
 			}
 			chunkOffset = 0
@@ -91,20 +92,20 @@ func (s *byteStreamServer) Read(in *bytestream.ReadRequest, out bytestream.ByteS
 	}
 	// Blobs that fit in a single chunk have no chunk mappings in
 	// storage; the blob is stored as the chunk itself.
-	chunk, err := s.chunkStorage.Get(ctx, d)
+	mc, err := s.chunkStorage.Get(ctx, d)
 	if err != nil {
 		return err
 	}
-	return s.sendChunk(out, chunk, int64(in.ReadOffset), compressor)
+	return s.sendChunk(out, mc, int64(in.ReadOffset), compressor)
 }
 
-func (byteStreamServer) sendChunk(out bytestream.ByteStream_ReadServer, chunk *chunk.Chunk, chunkOffset int64, compressor remoteexecution.Compressor_Value) error {
+func (byteStreamServer) sendChunk(out bytestream.ByteStream_ReadServer, mc chunk.MaybeChunk, chunkOffset int64, compressor remoteexecution.Compressor_Value) error {
 	if chunkOffset == 0 || compressor == remoteexecution.Compressor_IDENTITY {
 		// ZSTD has the neat property that we can simply send
 		// multiple ZSTD encoded chunks and their concatenated byte
 		// representation is a valid ZSTD representation of their
 		// concatenated underlying bytes.
-		data, err := chunk.GetEncodedBytes(compressor)
+		data, err := mc.GetEncodedBytes(compressor)
 		if err != nil {
 			return err
 		}
@@ -116,7 +117,11 @@ func (byteStreamServer) sendChunk(out bytestream.ByteStream_ReadServer, chunk *c
 	// bytes we need to find the data based on that offset in
 	// its decompressed form, then compress it again before
 	// sending it back.
-	data := chunk.GetBytes()[chunkOffset:]
+	c, err := mc.GetChunk()
+	if err != nil {
+		return err
+	}
+	data := c.GetBytes()[chunkOffset:]
 	return out.SendMsg(&bytestream.ReadResponse{
 		Data: zstd.Encode(data),
 	})

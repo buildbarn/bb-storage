@@ -57,7 +57,7 @@ func main() {
 
 		// Content Addressable Storage (CAS).
 		var contentAddressableStorageInfo *blobstore_configuration.ContentAddressableStorageInfo
-		var authorizedChunkStorage blobstore.BlobAccess[*chunk.Chunk]
+		var authorizedChunkStorage blobstore.BlobAccess[chunk.MaybeChunk]
 		var authorizedChunkMappingStorage blobstore.BlobAccess[chunk.Mapping]
 		var casGetChunkMappingAuthorizer auth.Authorizer
 		var casPutChunkMappingAuthorizer auth.Authorizer
