@@ -125,7 +125,7 @@ func NewRemoteRequestHeadersAuthenticatorFromConfiguration(configuration *config
 		grpcClient,
 		configuration.Scope,
 		clock.SystemClock,
-		eviction.NewMetricsSet(evictionSet, "remote_authenticator"),
+		eviction.NewMetricsSet(evictionSet, "RemoteAuthenticator"),
 		int(configuration.MaximumCacheSize),
 	), nil
 }
