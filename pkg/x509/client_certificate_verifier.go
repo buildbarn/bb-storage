@@ -17,7 +17,7 @@ import (
 // that contains attributes specified in the client certificate (e.g.,
 // DNS names or email addresses).
 type ClientCertificateVerifier struct {
-	clientCAs         *x509.CertPool
+	getClientCAs      func() *x509.CertPool
 	clock             clock.Clock
 	validator         *jmespath.Expression
 	metadataExtractor *jmespath.Expression
@@ -28,8 +28,21 @@ type ClientCertificateVerifier struct {
 // authorities. Authentication metadata is constructed using the
 // provided JMESPath expression.
 func NewClientCertificateVerifier(clientCAs *x509.CertPool, clock clock.Clock, validator, metadataExtractor *jmespath.Expression) *ClientCertificateVerifier {
+	return NewDynamicClientCertificateVerifier(
+		func() *x509.CertPool { return clientCAs },
+		clock,
+		validator,
+		metadataExtractor,
+	)
+}
+
+// NewDynamicClientCertificateVerifier creates a ClientCertificateVerifier
+// that verifies X.509 client certificates using a dynamically obtained
+// certificate authority pool. Authentication metadata is constructed
+// using the provided JMESPath expression.
+func NewDynamicClientCertificateVerifier(getClientCAs func() *x509.CertPool, clock clock.Clock, validator, metadataExtractor *jmespath.Expression) *ClientCertificateVerifier {
 	return &ClientCertificateVerifier{
-		clientCAs:         clientCAs,
+		getClientCAs:      getClientCAs,
 		clock:             clock,
 		validator:         validator,
 		metadataExtractor: metadataExtractor,
@@ -44,10 +57,15 @@ func (v *ClientCertificateVerifier) VerifyClientCertificate(certs []*x509.Certif
 		return nil, status.Error(codes.Unauthenticated, "Client provided no X.509 client certificate")
 	}
 
+	roots := v.getClientCAs()
+	if roots == nil {
+		return nil, status.Error(codes.Unauthenticated, "No client certificate authorities available")
+	}
+
 	// Perform certificate verification.
 	// TODO: Should this be memoized?
 	opts := x509.VerifyOptions{
-		Roots:         v.clientCAs,
+		Roots:         roots,
 		CurrentTime:   v.clock.Now(),
 		Intermediates: x509.NewCertPool(),
 		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
