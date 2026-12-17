@@ -139,6 +139,19 @@ message ClientConfiguration {
   // This allows the same credential helper to be shared with tools such
   // as Bazel. Credentials are cached until they expire.
   CredentialHelperConfiguration credential_helper = 14;
+
+  // The longest time that the client waits before it dials a server
+  // again after a connection attempt failed. Unset keeps grpc-go's
+  // default of 120 seconds. With the default, a server that comes back
+  // after an outage of a few minutes may not be dialed again for up to
+  // two minutes, and calls fail meanwhile without trying. A lower
+  // value, such as 5 seconds, costs one dial attempt per interval to a
+  // server that is away. The other parameters of grpc-go's backoff keep
+  // their defaults: a base delay of 1 second, a multiplier of 1.6, a
+  // jitter of 0.2, and a minimum connect timeout of 20 seconds.
+  //
+  // More details: https://github.com/grpc/grpc/blob/master/doc/connection-backoff.md
+  google.protobuf.Duration maximum_reconnect_delay = 15;
 }
 
 message CredentialHelperConfiguration {
