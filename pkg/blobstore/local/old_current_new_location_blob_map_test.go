@@ -2,12 +2,14 @@ package local_test
 
 import (
 	"testing"
+	"time"
 
 	remoteexecution "github.com/bazelbuild/remote-apis/build/bazel/remote/execution/v2"
 	"github.com/buildbarn/bb-storage/internal/mock"
 	"github.com/buildbarn/bb-storage/pkg/blobstore/local"
 	"github.com/buildbarn/bb-storage/pkg/digest"
 	"github.com/buildbarn/bb-storage/pkg/testutil"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 
 	"google.golang.org/grpc/codes"
@@ -32,7 +34,7 @@ func TestOldCurrentNewLocationBlobMapAllocationPattern(t *testing.T) {
 		/* blockSizeBytes = */ 16,
 		/* oldBlocksCount = */ 2,
 		/* newBlocksCount = */ 4,
-		/* initialBlocksCount = */ 10,
+		/* initialBlocks = */ make([]local.InitialBlockInfo, 10),
 	)
 
 	// After starting up, there should be a uniform distribution on
@@ -89,7 +91,7 @@ func TestOldCurrentNewLocationBlobMapGrowsMutableBlockList(t *testing.T) {
 		/* blockSizeBytes = */ 16,
 		/* oldBlocksCount = */ 3,
 		/* newBlocksCount = */ 1,
-		/* initialBlocksCount = */ 2,
+		/* initialBlocks = */ make([]local.InitialBlockInfo, 2),
 	)
 
 	// After starting up, the "new", "current" and "old" block lists
@@ -163,7 +165,7 @@ func TestOldCurrentNewLocationBlobMapGrowsImmutableBlockList(t *testing.T) {
 		/* blockSizeBytes = */ 16,
 		/* oldBlocksCount = */ 3,
 		/* newBlocksCount = */ 2,
-		/* initialBlocksCount = */ 1,
+		/* initialBlocks = */ make([]local.InitialBlockInfo, 1),
 	)
 
 	// After starting up, the "new", "current" and "old" block lists
@@ -244,7 +246,7 @@ func TestOldCurrentNewLocationBlobMapDataCorruption(t *testing.T) {
 		/* blockSizeBytes = */ 16,
 		/* oldBlocksCount = */ 2,
 		/* newBlocksCount = */ 4,
-		/* initialBlocksCount = */ 10,
+		/* initialBlocks = */ make([]local.InitialBlockInfo, 10),
 	)
 
 	// Perform a Get() call against block 2. Since LocationBlobMap now returns
@@ -337,7 +339,7 @@ func TestOldCurrentNewLocationBlobMapDataCorruptionInAllBlocks(t *testing.T) {
 		/* blockSizeBytes = */ 16,
 		/* oldBlocksCount = */ 2,
 		/* newBlocksCount = */ 4,
-		/* initialBlocksCount = */ 10,
+		/* initialBlocks = */ make([]local.InitialBlockInfo, 10),
 	)
 
 	// Perform a Get() call against the new block 9. Similarly to above,
@@ -395,4 +397,92 @@ func TestOldCurrentNewLocationBlobMapDataCorruptionInAllBlocks(t *testing.T) {
 	require.NoError(t, err)
 	_, err = locationBlobPutWriter([]byte("broken"))()
 	testutil.RequireEqualStatus(t, status.Error(codes.Unknown, "Client hung up"), err)
+}
+
+func getLastRemovedOldBlockInsertionTime(t *testing.T, storageType string) float64 {
+	metricFamilies, err := prometheus.DefaultGatherer.Gather()
+	require.NoError(t, err)
+	for _, metricFamily := range metricFamilies {
+		if metricFamily.GetName() != "buildbarn_blobstore_old_current_new_location_blob_map_last_removed_old_block_insertion_time_seconds" {
+			continue
+		}
+		for _, metric := range metricFamily.GetMetric() {
+			for _, label := range metric.GetLabel() {
+				if label.GetName() == "storage_type" && label.GetValue() == storageType {
+					return metric.GetGauge().GetValue()
+				}
+			}
+		}
+	}
+	require.FailNow(t, "Metric not found", "storage_type=%#v", storageType)
+	return 0
+}
+
+func TestOldCurrentNewLocationBlobMapInitialBlocksInsertionTime(t *testing.T) {
+	ctrl := gomock.NewController(t)
+
+	// Restore eight blocks with known creation times. Four of these
+	// become "new" blocks, while the remaining four become "old".
+	// As only two "old" blocks are desired, two of them will be
+	// released during the next Put().
+	initialBlocks := make([]local.InitialBlockInfo, 0, 8)
+	for i := 0; i < 8; i++ {
+		initialBlocks = append(initialBlocks, local.InitialBlockInfo{
+			CreationTime: time.Unix(1001+int64(i), 0),
+		})
+	}
+
+	blockList := mock.NewMockBlockList(ctrl)
+	errorLogger := mock.NewMockErrorLogger(ctrl)
+	locationBlobMap := local.NewOldCurrentNewLocationBlobMap(
+		blockList,
+		local.NewImmutableBlockListGrowthPolicy(
+			/* currentBlocksCount = */ 2,
+			/* newBlocksCount = */ 2,
+		),
+		errorLogger,
+		"initial_blocks_insertion_time",
+		/* blockSizeBytes = */ 16,
+		/* oldBlocksCount = */ 2,
+		/* newBlocksCount = */ 2,
+		initialBlocks,
+	)
+
+	// Each "old" block was inserted into "old" at the time the block
+	// four positions after it was created. Prior to removing any
+	// blocks, the insertion time of the oldest "old" block should be
+	// reported.
+	require.Equal(t, float64(1005), getLastRemovedOldBlockInsertionTime(t, "initial_blocks_insertion_time"))
+
+	// The next Put() should release the two excessive "old" blocks.
+	blockList.EXPECT().PopFront().Times(2)
+	blockList.EXPECT().HasSpace(gomock.Any(), int64(5)).Return(true).AnyTimes()
+	blockListPutWriter := mock.NewMockBlockListPutWriter(ctrl)
+	blockList.EXPECT().Put(gomock.Any(), int64(5)).Return(blockListPutWriter.Call)
+
+	_, err := locationBlobMap.Put(5)
+	require.NoError(t, err)
+	require.Equal(t, float64(1006), getLastRemovedOldBlockInsertionTime(t, "initial_blocks_insertion_time"))
+}
+
+func TestOldCurrentNewLocationBlobMapNoInitialOldBlocksInsertionTime(t *testing.T) {
+	ctrl := gomock.NewController(t)
+
+	// Without any "old" blocks, the current time should be
+	// reported, as there is no information on retention.
+	before := float64(time.Now().Unix())
+	local.NewOldCurrentNewLocationBlobMap(
+		mock.NewMockBlockList(ctrl),
+		local.NewImmutableBlockListGrowthPolicy(
+			/* currentBlocksCount = */ 2,
+			/* newBlocksCount = */ 2,
+		),
+		mock.NewMockErrorLogger(ctrl),
+		"no_initial_old_blocks_insertion_time",
+		/* blockSizeBytes = */ 16,
+		/* oldBlocksCount = */ 2,
+		/* newBlocksCount = */ 2,
+		[]local.InitialBlockInfo{{CreationTime: time.Unix(1001, 0)}},
+	)
+	require.GreaterOrEqual(t, getLastRemovedOldBlockInsertionTime(t, "no_initial_old_blocks_insertion_time"), before)
 }

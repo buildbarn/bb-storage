@@ -2,15 +2,18 @@ package local_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/buildbarn/bb-storage/internal/mock"
 	"github.com/buildbarn/bb-storage/pkg/blobstore/local"
+	"github.com/buildbarn/bb-storage/pkg/clock"
 	pb "github.com/buildbarn/bb-storage/pkg/proto/blobstore/local"
 	"github.com/buildbarn/bb-storage/pkg/testutil"
 	"github.com/stretchr/testify/require"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"go.uber.org/mock/gomock"
 )
@@ -19,8 +22,10 @@ func TestPersistentBlockListPersistentState(t *testing.T) {
 	ctrl := gomock.NewController(t)
 
 	blockAllocator := mock.NewMockBlockAllocator(ctrl)
-	blockList, blocksRestored := local.NewPersistentBlockList(blockAllocator, 1, nil)
-	require.Equal(t, 0, blocksRestored)
+	clock := mock.NewMockClock(ctrl)
+	clock.EXPECT().Now().Return(time.Unix(1000, 0))
+	blockList, initialBlocks := local.NewPersistentBlockList(blockAllocator, clock, 1, nil)
+	require.Empty(t, initialBlocks)
 
 	// The persistent state should match up with how the BlockList
 	// was constructed.
@@ -36,18 +41,21 @@ func TestPersistentBlockListPersistentState(t *testing.T) {
 		OffsetBytes: 0,
 		SizeBytes:   160,
 	}, nil)
+	clock.EXPECT().Now().Return(time.Unix(1001, 0))
 	require.NoError(t, blockList.PushBack())
 	block2 := mock.NewMockBlock(ctrl)
 	blockAllocator.EXPECT().NewBlock().Return(block2, &pb.BlockLocation{
 		OffsetBytes: 160,
 		SizeBytes:   160,
 	}, nil)
+	clock.EXPECT().Now().Return(time.Unix(1002, 0))
 	require.NoError(t, blockList.PushBack())
 	block3 := mock.NewMockBlock(ctrl)
 	blockAllocator.EXPECT().NewBlock().Return(block3, &pb.BlockLocation{
 		OffsetBytes: 320,
 		SizeBytes:   160,
 	}, nil)
+	clock.EXPECT().Now().Return(time.Unix(1003, 0))
 	require.NoError(t, blockList.PushBack())
 
 	oldestEpochID, blockStateList = blockList.GetPersistentState()
@@ -99,6 +107,7 @@ func TestPersistentBlockListPersistentState(t *testing.T) {
 			},
 			WriteOffsetBytes: 0,
 			EpochHashSeeds:   []uint64{},
+			CreationTime:     timestamppb.New(time.Unix(1001, 0)),
 		},
 		{
 			BlockLocation: &pb.BlockLocation{
@@ -107,6 +116,7 @@ func TestPersistentBlockListPersistentState(t *testing.T) {
 			},
 			WriteOffsetBytes: 69,
 			EpochHashSeeds:   []uint64{},
+			CreationTime:     timestamppb.New(time.Unix(1002, 0)),
 		},
 		{
 			BlockLocation: &pb.BlockLocation{
@@ -115,6 +125,7 @@ func TestPersistentBlockListPersistentState(t *testing.T) {
 			},
 			WriteOffsetBytes: 0,
 			EpochHashSeeds:   []uint64{epoch1HashSeed},
+			CreationTime:     timestamppb.New(time.Unix(1003, 0)),
 		},
 	}, blockStateList)
 
@@ -151,6 +162,7 @@ func TestPersistentBlockListPersistentState(t *testing.T) {
 			},
 			WriteOffsetBytes: 0,
 			EpochHashSeeds:   []uint64{},
+			CreationTime:     timestamppb.New(time.Unix(1001, 0)),
 		},
 		{
 			BlockLocation: &pb.BlockLocation{
@@ -159,6 +171,7 @@ func TestPersistentBlockListPersistentState(t *testing.T) {
 			},
 			WriteOffsetBytes: 69,
 			EpochHashSeeds:   []uint64{},
+			CreationTime:     timestamppb.New(time.Unix(1002, 0)),
 		},
 		{
 			BlockLocation: &pb.BlockLocation{
@@ -167,6 +180,7 @@ func TestPersistentBlockListPersistentState(t *testing.T) {
 			},
 			WriteOffsetBytes: 0,
 			EpochHashSeeds:   []uint64{epoch1HashSeed},
+			CreationTime:     timestamppb.New(time.Unix(1003, 0)),
 		},
 	}, blockStateList)
 
@@ -186,6 +200,7 @@ func TestPersistentBlockListPersistentState(t *testing.T) {
 			},
 			WriteOffsetBytes: 37,
 			EpochHashSeeds:   []uint64{},
+			CreationTime:     timestamppb.New(time.Unix(1001, 0)),
 		},
 		{
 			BlockLocation: &pb.BlockLocation{
@@ -194,6 +209,7 @@ func TestPersistentBlockListPersistentState(t *testing.T) {
 			},
 			WriteOffsetBytes: 69,
 			EpochHashSeeds:   []uint64{},
+			CreationTime:     timestamppb.New(time.Unix(1002, 0)),
 		},
 		{
 			BlockLocation: &pb.BlockLocation{
@@ -202,6 +218,7 @@ func TestPersistentBlockListPersistentState(t *testing.T) {
 			},
 			WriteOffsetBytes: 0,
 			EpochHashSeeds:   []uint64{epoch1HashSeed, epoch2HashSeed},
+			CreationTime:     timestamppb.New(time.Unix(1003, 0)),
 		},
 	}, blockStateList)
 
@@ -231,6 +248,7 @@ func TestPersistentBlockListPersistentState(t *testing.T) {
 			},
 			WriteOffsetBytes: 69,
 			EpochHashSeeds:   []uint64{},
+			CreationTime:     timestamppb.New(time.Unix(1002, 0)),
 		},
 		{
 			BlockLocation: &pb.BlockLocation{
@@ -239,6 +257,7 @@ func TestPersistentBlockListPersistentState(t *testing.T) {
 			},
 			WriteOffsetBytes: 0,
 			EpochHashSeeds:   []uint64{epoch1HashSeed, epoch2HashSeed},
+			CreationTime:     timestamppb.New(time.Unix(1003, 0)),
 		},
 	}, blockStateList)
 
@@ -250,8 +269,8 @@ func TestPersistentBlockListPutInterruptedByPopFront(t *testing.T) {
 	ctrl := gomock.NewController(t)
 
 	blockAllocator := mock.NewMockBlockAllocator(ctrl)
-	blockList, blocksRestored := local.NewPersistentBlockList(blockAllocator, 0, nil)
-	require.Equal(t, 0, blocksRestored)
+	blockList, initialBlocks := local.NewPersistentBlockList(blockAllocator, clock.SystemClock, 0, nil)
+	require.Empty(t, initialBlocks)
 
 	// Attach a Block to the BlockList in which we're going to write
 	// some data.
@@ -315,7 +334,12 @@ func TestPersistentBlockListRestorePersistentState(t *testing.T) {
 		SizeBytes:   160,
 	}, int64(103)).Return(block2, true)
 
-	blockList, blocksRestored := local.NewPersistentBlockList(blockAllocator, 5, []*pb.BlockState{
+	// The second block lacks a creation time, as if it was written
+	// by an older version. It should be assumed to be created when
+	// the BlockList is constructed.
+	clock := mock.NewMockClock(ctrl)
+	clock.EXPECT().Now().Return(time.Unix(2000, 0))
+	blockList, initialBlocks := local.NewPersistentBlockList(blockAllocator, clock, 5, []*pb.BlockState{
 		{
 			BlockLocation: &pb.BlockLocation{
 				OffsetBytes: 0,
@@ -323,6 +347,7 @@ func TestPersistentBlockListRestorePersistentState(t *testing.T) {
 			},
 			WriteOffsetBytes: 42,
 			EpochHashSeeds:   []uint64{0x7c9dbac171efb2ee},
+			CreationTime:     timestamppb.New(time.Unix(1000, 0)),
 		},
 		{
 			BlockLocation: &pb.BlockLocation{
@@ -333,10 +358,14 @@ func TestPersistentBlockListRestorePersistentState(t *testing.T) {
 			EpochHashSeeds:   []uint64{0x598d432e782bf169, 0xff2c0b9d38a2b09c},
 		},
 	})
-	require.Equal(t, 2, blocksRestored)
+	require.Equal(t, []local.InitialBlockInfo{
+		{CreationTime: time.Unix(1000, 0).UTC()},
+		{CreationTime: time.Unix(2000, 0)},
+	}, initialBlocks)
 
 	// GetPersistentState() should return exactly what was passed in
-	// when the BlockList was constructed.
+	// when the BlockList was constructed, with the missing creation
+	// time filled in.
 	oldestEpochID, blockStateList := blockList.GetPersistentState()
 	require.Equal(t, uint32(5), oldestEpochID)
 	require.Equal(t, []*pb.BlockState{
@@ -347,6 +376,7 @@ func TestPersistentBlockListRestorePersistentState(t *testing.T) {
 			},
 			WriteOffsetBytes: 42,
 			EpochHashSeeds:   []uint64{0x7c9dbac171efb2ee},
+			CreationTime:     timestamppb.New(time.Unix(1000, 0)),
 		},
 		{
 			BlockLocation: &pb.BlockLocation{
@@ -355,6 +385,7 @@ func TestPersistentBlockListRestorePersistentState(t *testing.T) {
 			},
 			WriteOffsetBytes: 103,
 			EpochHashSeeds:   []uint64{0x598d432e782bf169, 0xff2c0b9d38a2b09c},
+			CreationTime:     timestamppb.New(time.Unix(2000, 0)),
 		},
 	}, blockStateList)
 
@@ -373,7 +404,7 @@ func TestPersistentBlockListRestorePersistentState(t *testing.T) {
 }
 
 func TestPersistentBlockListPushBackAfterFinalSync(t *testing.T) {
-	blockList, _ := local.NewPersistentBlockList(nil, 0, nil)
+	blockList, _ := local.NewPersistentBlockList(nil, clock.SystemClock, 0, nil)
 
 	blockList.NotifySyncStarting(true)
 
@@ -391,8 +422,8 @@ func TestPersistentBlockListPutAfterFinalSync1(t *testing.T) {
 	ctrl := gomock.NewController(t)
 
 	blockAllocator := mock.NewMockBlockAllocator(ctrl)
-	blockList, blocksRestored := local.NewPersistentBlockList(blockAllocator, 0, nil)
-	require.Equal(t, 0, blocksRestored)
+	blockList, initialBlocks := local.NewPersistentBlockList(blockAllocator, clock.SystemClock, 0, nil)
+	require.Empty(t, initialBlocks)
 
 	// Attach a Block to the BlockList in which we're going to write
 	// some data.
@@ -435,8 +466,8 @@ func TestPersistentBlockListPutAfterFinalSync2(t *testing.T) {
 	ctrl := gomock.NewController(t)
 
 	blockAllocator := mock.NewMockBlockAllocator(ctrl)
-	blockList, blocksRestored := local.NewPersistentBlockList(blockAllocator, 0, nil)
-	require.Equal(t, 0, blocksRestored)
+	blockList, initialBlocks := local.NewPersistentBlockList(blockAllocator, clock.SystemClock, 0, nil)
+	require.Empty(t, initialBlocks)
 
 	// Attach a Block to the BlockList in which we're going to write
 	// some data.
@@ -489,8 +520,8 @@ func TestPersistentBlockListPutAfterFinalSync3(t *testing.T) {
 	ctrl := gomock.NewController(t)
 
 	blockAllocator := mock.NewMockBlockAllocator(ctrl)
-	blockList, blocksRestored := local.NewPersistentBlockList(blockAllocator, 0, nil)
-	require.Equal(t, 0, blocksRestored)
+	blockList, initialBlocks := local.NewPersistentBlockList(blockAllocator, clock.SystemClock, 0, nil)
+	require.Empty(t, initialBlocks)
 
 	// Attach a Block to the BlockList in which we're going to write
 	// some data.

@@ -547,9 +547,10 @@ message LocalBlobAccessConfiguration {
   // If this query yields a value that is lower than desired, you may
   // need to increase this data store's size.
   //
-  // Note that restarting bb_storage causes this metric to be reset,
-  // meaning that you may need to run bb_storage for a longer amount of
-  // time to get better insight in the worst-case retention.
+  // Note that unless 'persistent' is set, restarting bb_storage causes
+  // this metric to be reset, meaning that you may need to run
+  // bb_storage for a longer amount of time to get better insight in
+  // the worst-case retention.
   oneof blocks_backend {
     // Store all data in memory. For larger setups, this may place a lot
     // of pressure on Go's garbage collector. It may be necessary to

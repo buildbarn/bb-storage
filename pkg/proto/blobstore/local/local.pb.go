@@ -9,6 +9,7 @@ package local
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -78,6 +79,7 @@ type BlockState struct {
 	WriteOffsetBytes int64                  `protobuf:"varint,2,opt,name=write_offset_bytes,json=writeOffsetBytes,proto3" json:"write_offset_bytes,omitempty"`
 	EpochHashSeeds   []uint64               `protobuf:"varint,3,rep,packed,name=epoch_hash_seeds,json=epochHashSeeds,proto3" json:"epoch_hash_seeds,omitempty"`
 	BlockLocation    *BlockLocation         `protobuf:"bytes,4,opt,name=block_location,json=blockLocation,proto3" json:"block_location,omitempty"`
+	CreationTime     *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=creation_time,json=creationTime,proto3" json:"creation_time,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -129,6 +131,13 @@ func (x *BlockState) GetEpochHashSeeds() []uint64 {
 func (x *BlockState) GetBlockLocation() *BlockLocation {
 	if x != nil {
 		return x.BlockLocation
+	}
+	return nil
+}
+
+func (x *BlockState) GetCreationTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreationTime
 	}
 	return nil
 }
@@ -197,16 +206,17 @@ var File_github_com_buildbarn_bb_storage_pkg_proto_blobstore_local_local_proto p
 
 const file_github_com_buildbarn_bb_storage_pkg_proto_blobstore_local_local_proto_rawDesc = "" +
 	"\n" +
-	"Egithub.com/buildbarn/bb-storage/pkg/proto/blobstore/local/local.proto\x12\x19buildbarn.blobstore.local\"Q\n" +
+	"Egithub.com/buildbarn/bb-storage/pkg/proto/blobstore/local/local.proto\x12\x19buildbarn.blobstore.local\x1a\x1fgoogle/protobuf/timestamp.proto\"Q\n" +
 	"\rBlockLocation\x12!\n" +
 	"\foffset_bytes\x18\x01 \x01(\x03R\voffsetBytes\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\"\xbb\x01\n" +
+	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\"\xfc\x01\n" +
 	"\n" +
 	"BlockState\x12,\n" +
 	"\x12write_offset_bytes\x18\x02 \x01(\x03R\x10writeOffsetBytes\x12(\n" +
 	"\x10epoch_hash_seeds\x18\x03 \x03(\x04R\x0eepochHashSeeds\x12O\n" +
-	"\x0eblock_location\x18\x04 \x01(\v2(.buildbarn.blobstore.local.BlockLocationR\rblockLocationJ\x04\b\x01\x10\x02\"\xc8\x01\n" +
+	"\x0eblock_location\x18\x04 \x01(\v2(.buildbarn.blobstore.local.BlockLocationR\rblockLocation\x12?\n" +
+	"\rcreation_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\fcreationTimeJ\x04\b\x01\x10\x02\"\xc8\x01\n" +
 	"\x0fPersistentState\x12&\n" +
 	"\x0foldest_epoch_id\x18\x01 \x01(\rR\roldestEpochId\x12=\n" +
 	"\x06blocks\x18\x02 \x03(\v2%.buildbarn.blobstore.local.BlockStateR\x06blocks\x12N\n" +
@@ -226,18 +236,20 @@ func file_github_com_buildbarn_bb_storage_pkg_proto_blobstore_local_local_proto_
 
 var file_github_com_buildbarn_bb_storage_pkg_proto_blobstore_local_local_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
 var file_github_com_buildbarn_bb_storage_pkg_proto_blobstore_local_local_proto_goTypes = []any{
-	(*BlockLocation)(nil),   // 0: buildbarn.blobstore.local.BlockLocation
-	(*BlockState)(nil),      // 1: buildbarn.blobstore.local.BlockState
-	(*PersistentState)(nil), // 2: buildbarn.blobstore.local.PersistentState
+	(*BlockLocation)(nil),         // 0: buildbarn.blobstore.local.BlockLocation
+	(*BlockState)(nil),            // 1: buildbarn.blobstore.local.BlockState
+	(*PersistentState)(nil),       // 2: buildbarn.blobstore.local.PersistentState
+	(*timestamppb.Timestamp)(nil), // 3: google.protobuf.Timestamp
 }
 var file_github_com_buildbarn_bb_storage_pkg_proto_blobstore_local_local_proto_depIdxs = []int32{
 	0, // 0: buildbarn.blobstore.local.BlockState.block_location:type_name -> buildbarn.blobstore.local.BlockLocation
-	1, // 1: buildbarn.blobstore.local.PersistentState.blocks:type_name -> buildbarn.blobstore.local.BlockState
-	2, // [2:2] is the sub-list for method output_type
-	2, // [2:2] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	3, // 1: buildbarn.blobstore.local.BlockState.creation_time:type_name -> google.protobuf.Timestamp
+	1, // 2: buildbarn.blobstore.local.PersistentState.blocks:type_name -> buildbarn.blobstore.local.BlockState
+	3, // [3:3] is the sub-list for method output_type
+	3, // [3:3] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_github_com_buildbarn_bb_storage_pkg_proto_blobstore_local_local_proto_init() }
