@@ -1,19 +1,37 @@
 package client
 
 import (
+	"context"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
 	"time"
 
+	"github.com/buildbarn/bb-storage/pkg/program"
 	pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/http/client"
 	"github.com/buildbarn/bb-storage/pkg/util"
+	bb_x509 "github.com/buildbarn/bb-storage/pkg/x509"
 )
+
+// backgroundProgramGroup runs background refresh routines on
+// context.Background() for callers that do not provide a program.Group.
+// TODO: Thread program.Group into NewRoundTripperFromConfiguration so
+// background routines are cleaned up upon shutdown.
+type backgroundProgramGroup struct{}
+
+func (backgroundProgramGroup) Go(routine program.Routine) {
+	go func() {
+		if err := routine(context.Background(), backgroundProgramGroup{}, backgroundProgramGroup{}); err != nil {
+			log.Printf("Background HTTP client routine failed: %v", err)
+		}
+	}()
+}
 
 // NewRoundTripperFromConfiguration makes a new HTTP RoundTripper on
 // parameters provided in a configuration file.
 func NewRoundTripperFromConfiguration(configuration *pb.Configuration) (http.RoundTripper, error) {
-	tlsConfig, err := util.NewTLSConfigFromClientConfiguration(configuration.GetTls())
+	tlsConfig, err := bb_x509.NewTLSConfigFromClientConfiguration(configuration.GetTls(), backgroundProgramGroup{})
 	if err != nil {
 		return nil, err
 	}
