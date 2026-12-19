@@ -11,6 +11,7 @@ go_library(
     deps = [
         "//pkg/auth",
         "//pkg/clock",
+        "//pkg/eviction",
         "//pkg/jmespath",
         "//pkg/program",
         "//pkg/proto/configuration/x509",
@@ -27,6 +28,7 @@ go_test(
         ":x509",
         "//internal/mock",
         "//pkg/auth",
+        "//pkg/eviction",
         "//pkg/jmespath",
         "//pkg/proto/auth",
         "//pkg/testutil",

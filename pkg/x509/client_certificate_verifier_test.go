@@ -8,6 +8,7 @@ import (
 
 	"github.com/buildbarn/bb-storage/internal/mock"
 	"github.com/buildbarn/bb-storage/pkg/auth"
+	"github.com/buildbarn/bb-storage/pkg/eviction"
 	"github.com/buildbarn/bb-storage/pkg/jmespath"
 	auth_pb "github.com/buildbarn/bb-storage/pkg/proto/auth"
 	"github.com/buildbarn/bb-storage/pkg/testutil"
@@ -125,8 +126,8 @@ func TestClientCertificateVerifier(t *testing.T) {
 	aValidator := jmespath.MustCompile(`contains(dnsNames, 'a.example.com')`)
 	bValidator := jmespath.MustCompile(`contains(dnsNames, 'b.example.com')`)
 	metadataExtractor := jmespath.MustCompile(`{"public": @}`)
-	aVerifier := bb_x509.NewClientCertificateVerifier(clientCAs, clock, aValidator, metadataExtractor)
-	bVerifier := bb_x509.NewClientCertificateVerifier(clientCAs, clock, bValidator, metadataExtractor)
+	aVerifier := bb_x509.NewClientCertificateVerifier(clientCAs, clock, aValidator, metadataExtractor, nil, 0, 0)
+	bVerifier := bb_x509.NewClientCertificateVerifier(clientCAs, clock, bValidator, metadataExtractor, nil, 0, 0)
 
 	t.Run("NoCertificateProvided", func(t *testing.T) {
 		// Connection with no certificate provided by the client.
@@ -196,5 +197,79 @@ func TestClientCertificateVerifier(t *testing.T) {
 		)
 		require.NoError(t, err)
 		require.Equal(t, expectedMetadata, actualMetadata)
+	})
+
+	t.Run("Cached", func(t *testing.T) {
+		verifier := bb_x509.NewClientCertificateVerifier(
+			clientCAs, clock, aValidator, metadataExtractor,
+			eviction.NewLRUSet[bb_x509.ClientCertificateVerifierCacheKey](), 10, time.Minute,
+		)
+		chain := []*x509.Certificate{certificateValid}
+
+		clock.EXPECT().Now().Return(time.Unix(1712700000, 0))
+		first, err := verifier.VerifyClientCertificate(chain)
+		require.NoError(t, err)
+		require.Equal(t, expectedMetadata, first)
+
+		// Within the cache duration, the stored result is returned.
+		clock.EXPECT().Now().Return(time.Unix(1712700030, 0))
+		second, err := verifier.VerifyClientCertificate(chain)
+		require.NoError(t, err)
+		require.Same(t, first, second)
+
+		// Another chain is verified on its own, and rejected.
+		clock.EXPECT().Now().Return(time.Unix(1712700031, 0))
+		_, err = verifier.VerifyClientCertificate([]*x509.Certificate{certificateUnrelated})
+		testutil.RequireEqualStatus(
+			t,
+			status.Error(codes.Unauthenticated, "Cannot validate X.509 client certificate: x509: certificate signed by unknown authority"),
+			err,
+		)
+
+		// After the cache duration, the chain is verified again.
+		clock.EXPECT().Now().Return(time.Unix(1712700061, 0))
+		third, err := verifier.VerifyClientCertificate(chain)
+		require.NoError(t, err)
+		require.Equal(t, expectedMetadata, third)
+		require.NotSame(t, first, third)
+	})
+
+	t.Run("CachedUntilCertificateExpires", func(t *testing.T) {
+		// Cache entries never outlive the certificate, even if the
+		// cache duration is longer.
+		verifier := bb_x509.NewClientCertificateVerifier(
+			clientCAs, clock, aValidator, metadataExtractor,
+			eviction.NewLRUSet[bb_x509.ClientCertificateVerifierCacheKey](), 10, 10*365*24*time.Hour,
+		)
+		chain := []*x509.Certificate{certificateValid}
+
+		clock.EXPECT().Now().Return(time.Unix(1712700000, 0))
+		_, err := verifier.VerifyClientCertificate(chain)
+		require.NoError(t, err)
+
+		clock.EXPECT().Now().Return(time.Unix(1750000000, 0))
+		_, err = verifier.VerifyClientCertificate(chain)
+		testutil.RequireEqualStatus(
+			t,
+			status.Error(codes.Unauthenticated, "Cannot validate X.509 client certificate: x509: certificate has expired or is not yet valid: current time 2025-06-15T15:06:40Z is after 2025-04-09T20:18:01Z"),
+			err,
+		)
+	})
+
+	t.Run("FailuresNotCached", func(t *testing.T) {
+		verifier := bb_x509.NewClientCertificateVerifier(
+			clientCAs, clock, bValidator, metadataExtractor,
+			eviction.NewLRUSet[bb_x509.ClientCertificateVerifierCacheKey](), 10, time.Minute,
+		)
+		chain := []*x509.Certificate{certificateValid}
+		for i := int64(0); i < 2; i++ {
+			clock.EXPECT().Now().Return(time.Unix(1712700000+i, 0))
+			_, err := verifier.VerifyClientCertificate(chain)
+			testutil.RequireEqualStatus(
+				t,
+				status.Error(codes.Unauthenticated, "Rejected X.509 client certificate claims"),
+				err,
+			)
+		}
 	})
 }

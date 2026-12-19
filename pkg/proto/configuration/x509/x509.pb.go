@@ -7,9 +7,11 @@
 package x509
 
 import (
+	eviction "github.com/buildbarn/bb-storage/pkg/proto/configuration/eviction"
 	jmespath "github.com/buildbarn/bb-storage/pkg/proto/configuration/jmespath"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	durationpb "google.golang.org/protobuf/types/known/durationpb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -23,10 +25,13 @@ const (
 )
 
 type ClientCertificateVerifierConfiguration struct {
-	state                                protoimpl.MessageState `protogen:"open.v1"`
-	ClientCertificateAuthorities         string                 `protobuf:"bytes,1,opt,name=client_certificate_authorities,json=clientCertificateAuthorities,proto3" json:"client_certificate_authorities,omitempty"`
-	ValidationJmespathExpression         *jmespath.Expression   `protobuf:"bytes,2,opt,name=validation_jmespath_expression,json=validationJmespathExpression,proto3" json:"validation_jmespath_expression,omitempty"`
-	MetadataExtractionJmespathExpression *jmespath.Expression   `protobuf:"bytes,3,opt,name=metadata_extraction_jmespath_expression,json=metadataExtractionJmespathExpression,proto3" json:"metadata_extraction_jmespath_expression,omitempty"`
+	state                                protoimpl.MessageState          `protogen:"open.v1"`
+	ClientCertificateAuthorities         string                          `protobuf:"bytes,1,opt,name=client_certificate_authorities,json=clientCertificateAuthorities,proto3" json:"client_certificate_authorities,omitempty"`
+	ValidationJmespathExpression         *jmespath.Expression            `protobuf:"bytes,2,opt,name=validation_jmespath_expression,json=validationJmespathExpression,proto3" json:"validation_jmespath_expression,omitempty"`
+	MetadataExtractionJmespathExpression *jmespath.Expression            `protobuf:"bytes,3,opt,name=metadata_extraction_jmespath_expression,json=metadataExtractionJmespathExpression,proto3" json:"metadata_extraction_jmespath_expression,omitempty"`
+	MaximumCacheSize                     int32                           `protobuf:"varint,4,opt,name=maximum_cache_size,json=maximumCacheSize,proto3" json:"maximum_cache_size,omitempty"`
+	CacheReplacementPolicy               eviction.CacheReplacementPolicy `protobuf:"varint,5,opt,name=cache_replacement_policy,json=cacheReplacementPolicy,proto3,enum=buildbarn.configuration.eviction.CacheReplacementPolicy" json:"cache_replacement_policy,omitempty"`
+	MaximumCacheDuration                 *durationpb.Duration            `protobuf:"bytes,6,opt,name=maximum_cache_duration,json=maximumCacheDuration,proto3" json:"maximum_cache_duration,omitempty"`
 	unknownFields                        protoimpl.UnknownFields
 	sizeCache                            protoimpl.SizeCache
 }
@@ -82,15 +87,39 @@ func (x *ClientCertificateVerifierConfiguration) GetMetadataExtractionJmespathEx
 	return nil
 }
 
+func (x *ClientCertificateVerifierConfiguration) GetMaximumCacheSize() int32 {
+	if x != nil {
+		return x.MaximumCacheSize
+	}
+	return 0
+}
+
+func (x *ClientCertificateVerifierConfiguration) GetCacheReplacementPolicy() eviction.CacheReplacementPolicy {
+	if x != nil {
+		return x.CacheReplacementPolicy
+	}
+	return eviction.CacheReplacementPolicy(0)
+}
+
+func (x *ClientCertificateVerifierConfiguration) GetMaximumCacheDuration() *durationpb.Duration {
+	if x != nil {
+		return x.MaximumCacheDuration
+	}
+	return nil
+}
+
 var File_github_com_buildbarn_bb_storage_pkg_proto_configuration_x509_x509_proto protoreflect.FileDescriptor
 
 const file_github_com_buildbarn_bb_storage_pkg_proto_configuration_x509_x509_proto_rawDesc = "" +
 	"\n" +
-	"Ggithub.com/buildbarn/bb-storage/pkg/proto/configuration/x509/x509.proto\x12\x1cbuildbarn.configuration.x509\x1aOgithub.com/buildbarn/bb-storage/pkg/proto/configuration/jmespath/jmespath.proto\"\xe8\x02\n" +
+	"Ggithub.com/buildbarn/bb-storage/pkg/proto/configuration/x509/x509.proto\x12\x1cbuildbarn.configuration.x509\x1aOgithub.com/buildbarn/bb-storage/pkg/proto/configuration/eviction/eviction.proto\x1aOgithub.com/buildbarn/bb-storage/pkg/proto/configuration/jmespath/jmespath.proto\x1a\x1egoogle/protobuf/duration.proto\"\xdb\x04\n" +
 	"&ClientCertificateVerifierConfiguration\x12D\n" +
 	"\x1eclient_certificate_authorities\x18\x01 \x01(\tR\x1cclientCertificateAuthorities\x12r\n" +
 	"\x1evalidation_jmespath_expression\x18\x02 \x01(\v2,.buildbarn.configuration.jmespath.ExpressionR\x1cvalidationJmespathExpression\x12\x83\x01\n" +
-	"'metadata_extraction_jmespath_expression\x18\x03 \x01(\v2,.buildbarn.configuration.jmespath.ExpressionR$metadataExtractionJmespathExpressionB>Z<github.com/buildbarn/bb-storage/pkg/proto/configuration/x509b\x06proto3"
+	"'metadata_extraction_jmespath_expression\x18\x03 \x01(\v2,.buildbarn.configuration.jmespath.ExpressionR$metadataExtractionJmespathExpression\x12,\n" +
+	"\x12maximum_cache_size\x18\x04 \x01(\x05R\x10maximumCacheSize\x12r\n" +
+	"\x18cache_replacement_policy\x18\x05 \x01(\x0e28.buildbarn.configuration.eviction.CacheReplacementPolicyR\x16cacheReplacementPolicy\x12O\n" +
+	"\x16maximum_cache_duration\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x14maximumCacheDurationB>Z<github.com/buildbarn/bb-storage/pkg/proto/configuration/x509b\x06proto3"
 
 var (
 	file_github_com_buildbarn_bb_storage_pkg_proto_configuration_x509_x509_proto_rawDescOnce sync.Once
@@ -108,15 +137,19 @@ var file_github_com_buildbarn_bb_storage_pkg_proto_configuration_x509_x509_proto
 var file_github_com_buildbarn_bb_storage_pkg_proto_configuration_x509_x509_proto_goTypes = []any{
 	(*ClientCertificateVerifierConfiguration)(nil), // 0: buildbarn.configuration.x509.ClientCertificateVerifierConfiguration
 	(*jmespath.Expression)(nil),                    // 1: buildbarn.configuration.jmespath.Expression
+	(eviction.CacheReplacementPolicy)(0),           // 2: buildbarn.configuration.eviction.CacheReplacementPolicy
+	(*durationpb.Duration)(nil),                    // 3: google.protobuf.Duration
 }
 var file_github_com_buildbarn_bb_storage_pkg_proto_configuration_x509_x509_proto_depIdxs = []int32{
 	1, // 0: buildbarn.configuration.x509.ClientCertificateVerifierConfiguration.validation_jmespath_expression:type_name -> buildbarn.configuration.jmespath.Expression
 	1, // 1: buildbarn.configuration.x509.ClientCertificateVerifierConfiguration.metadata_extraction_jmespath_expression:type_name -> buildbarn.configuration.jmespath.Expression
-	2, // [2:2] is the sub-list for method output_type
-	2, // [2:2] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	2, // 2: buildbarn.configuration.x509.ClientCertificateVerifierConfiguration.cache_replacement_policy:type_name -> buildbarn.configuration.eviction.CacheReplacementPolicy
+	3, // 3: buildbarn.configuration.x509.ClientCertificateVerifierConfiguration.maximum_cache_duration:type_name -> google.protobuf.Duration
+	4, // [4:4] is the sub-list for method output_type
+	4, // [4:4] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_github_com_buildbarn_bb_storage_pkg_proto_configuration_x509_x509_proto_init() }
