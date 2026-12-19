@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/buildbarn/bb-storage/pkg/clock"
 	http_client "github.com/buildbarn/bb-storage/pkg/http/client"
@@ -16,6 +17,7 @@ import (
 	"github.com/buildbarn/bb-storage/pkg/util"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/oauth"
@@ -118,6 +120,27 @@ func (cf baseClientFactory) NewClientFromConfiguration(config *configuration.Cli
 	}
 	if connWindowSize := config.InitialConnWindowSizeBytes; connWindowSize != 0 {
 		dialOptions = append(dialOptions, grpc.WithInitialConnWindowSize(connWindowSize))
+	}
+
+	// Optional: the longest time that the client waits before it dials
+	// a server again. grpc-go's default waits up to 120 seconds.
+	if maximumReconnectDelay := config.MaximumReconnectDelay; maximumReconnectDelay != nil {
+		if err := maximumReconnectDelay.CheckValid(); err != nil {
+			return nil, util.StatusWrapWithCode(err, codes.InvalidArgument, "Failed to parse maximum reconnect delay")
+		}
+		maximumDelay := maximumReconnectDelay.AsDuration()
+		if maximumDelay <= 0 {
+			return nil, status.Error(codes.InvalidArgument, "Maximum reconnect delay must be positive")
+		}
+		// grpc-go's first retry waits the base delay of 1 second
+		// whatever the maximum, so a lower maximum also lowers it.
+		connectBackoff := backoff.DefaultConfig
+		connectBackoff.BaseDelay = min(connectBackoff.BaseDelay, maximumDelay)
+		connectBackoff.MaxDelay = maximumDelay
+		dialOptions = append(dialOptions, grpc.WithConnectParams(grpc.ConnectParams{
+			Backoff:           connectBackoff,
+			MinConnectTimeout: 20 * time.Second,
+		}))
 	}
 
 	// Optional: OAuth authentication.
