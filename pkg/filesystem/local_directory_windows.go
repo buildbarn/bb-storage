@@ -609,46 +609,55 @@ func (d *localDirectory) Readlink(name path.Component) (path.Parser, error) {
 }
 
 func (d *localDirectory) Remove(name path.Component) error {
+	return d.remove(name, false)
+}
+
+func (d *localDirectory) remove(name path.Component, afterSweep bool) error {
 	defer runtime.KeepAlive(d)
 
 	var handle windows.Handle
-	err := ntCreateFile(&handle, windows.DELETE, d.handle, name.String(),
-		windows.FILE_OPEN, windows.FILE_OPEN_REPARSE_POINT|windows.FILE_NON_DIRECTORY_FILE)
-	isDir := err == syscall.EISDIR
-	if isDir {
-		err = ntCreateFile(&handle, windows.FILE_GENERIC_READ|windows.DELETE, d.handle, name.String(),
-			windows.FILE_OPEN, windows.FILE_OPEN_REPARSE_POINT)
-	}
-	if err != nil {
+	if err := ntCreateFile(&handle, windows.DELETE, d.handle, name.String(),
+		windows.FILE_OPEN, windows.FILE_OPEN_REPARSE_POINT); err != nil {
 		return err
 	}
 	defer windows.CloseHandle(handle)
-	if isDir {
-		isReparsePoint, _, err := isReparsePointByHandle(handle)
-		if err != nil {
-			return err
-		}
-		if !isReparsePoint {
-			names, err := readdirnames(handle)
-			if err != nil {
-				return err
-			}
-			if len(names) != 0 {
-				return syscall.ENOTEMPTY
-			}
-		}
-	}
+
 	fileDispInfo := windowsext.FILE_DISPOSITION_INFORMATION_EX{
 		// Do not clear the read-only attribute: it is shared by every hard link.
 		Flags: windows.FILE_DISPOSITION_DELETE | windows.FILE_DISPOSITION_POSIX_SEMANTICS |
 			windows.FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE,
 	}
 	var iosb windows.IO_STATUS_BLOCK
-	if err := windows.NtSetInformationFile(handle, &iosb, (*byte)(unsafe.Pointer(&fileDispInfo)),
-		uint32(unsafe.Sizeof(fileDispInfo)), windows.FileDispositionInformationEx); err != nil {
-		return convertNtStatus(err)
+	var deadline time.Time
+	delay := time.Millisecond
+	for {
+		err := windows.NtSetInformationFile(handle, &iosb, (*byte)(unsafe.Pointer(&fileDispInfo)),
+			uint32(unsafe.Sizeof(fileDispInfo)), windows.FileDispositionInformationEx)
+		if err == nil {
+			return nil
+		}
+		if err != windows.STATUS_DIRECTORY_NOT_EMPTY {
+			return convertNtStatus(err)
+		}
+		if !afterSweep {
+			return syscall.ENOTEMPTY
+		}
+
+		// Even with POSIX semantics, a child we skipped because of
+		// STATUS_DELETE_PENDING remains visible until the deleting
+		// handle closes. Retry on the same directory handle immediately,
+		// then back off in case another process keeps it nonempty.
+		if deadline.IsZero() {
+			deadline = time.Now().Add(5 * time.Second)
+			continue
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return syscall.ENOTEMPTY
+		}
+		time.Sleep(min(delay, remaining))
+		delay = min(2*delay, 16*time.Millisecond)
 	}
-	return nil
 }
 
 func isRemovalComplete(err error) bool {
@@ -692,7 +701,7 @@ func (d *localDirectory) removeAllChildren(dPath *path.Trace) error {
 			}
 			return util.StatusWrapf(err, "Failed to enter directory %#v", childPath.GetUNIXString())
 		}
-		if err := d.Remove(component); !isRemovalComplete(err) {
+		if err := d.remove(component, true); !isRemovalComplete(err) {
 			return util.StatusWrapf(err, "Failed to remove %#v", childPath.GetUNIXString())
 		}
 	}
@@ -714,7 +723,7 @@ func (d *localDirectory) RemoveAll(name path.Component) error {
 		}
 		return err
 	}
-	if err := d.Remove(name); !isRemovalComplete(err) {
+	if err := d.remove(name, true); !isRemovalComplete(err) {
 		return err
 	}
 	return nil
