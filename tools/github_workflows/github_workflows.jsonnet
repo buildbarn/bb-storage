@@ -13,4 +13,10 @@ workflows_template.getWorkflows(
     'partition_ephemeral_disks:partition_ephemeral_disks',
     'sync_jwks_to_configmap:sync_jwks_to_configmap',
   ],
+  lintSteps=[
+    {
+      name: 'Golangci-lint (rules_lint)',
+      run: 'bazel build --config=lint --@rules_lint//lint:fail_on_violation --keep_going //...',
+    },
+  ],
 )

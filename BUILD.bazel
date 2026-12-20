@@ -31,6 +31,8 @@ npm_link_all_packages(
     name = "node_modules",
 )
 
+exports_files([".golangci.yml"])
+
 write_source_file(
     name = "generate_workflows",
     in_file = "//tools/github_workflows",

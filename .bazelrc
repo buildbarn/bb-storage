@@ -12,3 +12,7 @@ common:windows --host_cxxopt=/std:c++17 --define=protobuf_allow_msvc=true
 # OIDC identity token ('id-token: write').
 common:sign --@rules_img//img/settings:sign=enabled
 common:sign --@rules_img//img/settings:sign_setting=@com_github_buildbarn_bb_storage//tools:cosign_keyless
+
+# Lint Go targets with rules_lint (golangci-lint).
+build:lint --aspects=//tools/lint:linters.bzl%golangci_lint
+build:lint --output_groups=rules_lint_human,rules_lint_machine
