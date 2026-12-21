@@ -357,29 +357,35 @@ message MirroredBlobAccessConfiguration {
   BlobReplicatorConfiguration replicator_b_to_a = 4;
 
   message ReadBalancingStrategy {
-    message Weighted {
-      // Relative share of Get() and GetCapabilities() requests sent to
-      // backend A.
-      uint32 backend_a_weight = 1;
-
-      // Relative share of Get() and GetCapabilities() requests sent to
-      // backend B.
-      uint32 backend_b_weight = 2;
+    message LatencyBased {
+      // The amount of time it takes to move all Get() and
+      // GetCapabilities() requests from one backend to the other, while
+      // the other backend is consistently faster. Lower values react
+      // to changes in latency more quickly, at the cost of being more
+      // sensitive to noise. Recommended value: 60s.
+      google.protobuf.Duration adaptation_period = 1;
     }
 
     oneof kind {
-      // Distribute requests between both backends according to fixed
-      // weights. At least one of the weights must be non-zero. Setting
-      // a weight to zero sends all requests to the other backend, with
-      // objects absent from it replicated from the backend that has
-      // weight zero.
+      // Prefer the backend that responds to FindMissing() more
+      // quickly. Every call to FindMissing() is sent to both backends
+      // with the same set of digests, which yields a pair of latency
+      // samples. After each successful pair, the probability of sending
+      // requests to the backend that responded first is increased,
+      // proportionally to the time elapsed since the previous pair.
       //
-      // This can be used to keep read traffic within a single failure
-      // domain (e.g., an availability zone) when backend A and backend
-      // B are deployed in different domains, by giving the clients in
-      // each domain a configuration that only reads from the local
-      // backend.
-      Weighted weighted = 1;
+      // When backend A and backend B are deployed in different failure
+      // domains (e.g., availability zones), this causes clients to
+      // read from the backend in their own failure domain, without
+      // requiring any knowledge of the topology. If that backend gets
+      // overloaded and becomes slower than the other one, requests are
+      // gradually moved to the other backend, until the median
+      // latencies of both backends are equal.
+      //
+      // Clients that do not call FindMissing() (e.g., ones that only
+      // access the Action Cache) send requests to both backends with
+      // equal probability.
+      LatencyBased latency_based = 1;
     }
   }
 

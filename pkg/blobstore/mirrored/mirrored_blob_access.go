@@ -3,10 +3,12 @@ package mirrored
 import (
 	"context"
 	"sync"
+	"time"
 
 	remoteexecution "github.com/bazelbuild/remote-apis/build/bazel/remote/execution/v2"
 	"github.com/buildbarn/bb-storage/pkg/blobstore"
 	"github.com/buildbarn/bb-storage/pkg/blobstore/replication"
+	"github.com/buildbarn/bb-storage/pkg/clock"
 	"github.com/buildbarn/bb-storage/pkg/digest"
 	"github.com/buildbarn/bb-storage/pkg/util"
 	"github.com/prometheus/client_golang/prometheus"
@@ -32,6 +34,19 @@ var (
 	)
 	mirroredBlobAccessFindMissingSynchronizationsFromAToB = mirroredBlobAccessFindMissingSynchronizations.WithLabelValues("FromAToB")
 	mirroredBlobAccessFindMissingSynchronizationsFromBToA = mirroredBlobAccessFindMissingSynchronizations.WithLabelValues("FromBToA")
+
+	mirroredBlobAccessFindMissingDurationSeconds = prometheus.NewHistogramVec(
+		prometheus.HistogramOpts{
+			Namespace: "buildbarn",
+			Subsystem: "blobstore",
+			Name:      "mirrored_blob_access_find_missing_duration_seconds",
+			Help:      "Amount of time spent per successful FindMissing() call on each backend, in seconds",
+			Buckets:   util.DecimalExponentialBuckets(-5, 6, 2),
+		},
+		[]string{"backend"},
+	)
+	mirroredBlobAccessFindMissingDurationSecondsBackendA = mirroredBlobAccessFindMissingDurationSeconds.WithLabelValues("BackendA")
+	mirroredBlobAccessFindMissingDurationSecondsBackendB = mirroredBlobAccessFindMissingDurationSeconds.WithLabelValues("BackendB")
 )
 
 type mirroredBlobAccess[T any] struct {
@@ -40,6 +55,7 @@ type mirroredBlobAccess[T any] struct {
 	replicatorAToB replication.BlobReplicator[T]
 	replicatorBToA replication.BlobReplicator[T]
 	readBalancing  ReadBalancingStrategy
+	clock          clock.Clock
 }
 
 // NewMirroredBlobAccess creates a BlobAccess that applies operations to
@@ -47,9 +63,10 @@ type mirroredBlobAccess[T any] struct {
 // inconsistencies between the two storage backends are detected (i.e.,
 // a blob is only present in one of the backends), the blob is
 // replicated.
-func NewMirroredBlobAccess[T any](backendA, backendB blobstore.BlobAccess[T], replicatorAToB, replicatorBToA replication.BlobReplicator[T], readBalancing ReadBalancingStrategy) blobstore.BlobAccess[T] {
+func NewMirroredBlobAccess[T any](backendA, backendB blobstore.BlobAccess[T], replicatorAToB, replicatorBToA replication.BlobReplicator[T], readBalancing ReadBalancingStrategy, clock clock.Clock) blobstore.BlobAccess[T] {
 	mirroredBlobAccessPrometheusMetrics.Do(func() {
 		prometheus.MustRegister(mirroredBlobAccessFindMissingSynchronizations)
+		prometheus.MustRegister(mirroredBlobAccessFindMissingDurationSeconds)
 	})
 
 	return &mirroredBlobAccess[T]{
@@ -58,6 +75,7 @@ func NewMirroredBlobAccess[T any](backendA, backendB blobstore.BlobAccess[T], re
 		replicatorAToB: replicatorAToB,
 		replicatorBToA: replicatorBToA,
 		readBalancing:  readBalancing,
+		clock:          clock,
 	}
 }
 
@@ -108,9 +126,12 @@ func (ba *mirroredBlobAccess[T]) FindMissing(ctx context.Context, digests digest
 	// Call FindMissing() on both backends.
 	findMissingGroup, findMissingCtx := errgroup.WithContext(ctx)
 	var resultsA, resultsB digest.Set
+	var durationA, durationB time.Duration
+	start := ba.clock.Now()
 	findMissingGroup.Go(func() error {
 		var err error
 		resultsA, err = ba.backendA.FindMissing(findMissingCtx, digests)
+		durationA = ba.clock.Now().Sub(start)
 		if err != nil {
 			return util.StatusWrap(err, "Backend A")
 		}
@@ -119,6 +140,7 @@ func (ba *mirroredBlobAccess[T]) FindMissing(ctx context.Context, digests digest
 	findMissingGroup.Go(func() error {
 		var err error
 		resultsB, err = ba.backendB.FindMissing(findMissingCtx, digests)
+		durationB = ba.clock.Now().Sub(start)
 		if err != nil {
 			return util.StatusWrap(err, "Backend B")
 		}
@@ -127,6 +149,9 @@ func (ba *mirroredBlobAccess[T]) FindMissing(ctx context.Context, digests digest
 	if err := findMissingGroup.Wait(); err != nil {
 		return digest.EmptySet, err
 	}
+	mirroredBlobAccessFindMissingDurationSecondsBackendA.Observe(durationA.Seconds())
+	mirroredBlobAccessFindMissingDurationSecondsBackendB.Observe(durationB.Seconds())
+	ba.readBalancing.ReportFindMissingDurations(durationA, durationB)
 
 	// Determine inconsistencies between both backends.
 	missingFromA, missingFromBoth, missingFromB := digest.GetDifferenceAndIntersection(resultsA, resultsB)

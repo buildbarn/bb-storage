@@ -2,7 +2,10 @@ package configuration
 
 import (
 	"github.com/buildbarn/bb-storage/pkg/blobstore/mirrored"
+	"github.com/buildbarn/bb-storage/pkg/clock"
 	pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/blobstore"
+	"github.com/buildbarn/bb-storage/pkg/random"
+	"github.com/buildbarn/bb-storage/pkg/util"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -10,15 +13,18 @@ import (
 
 func NewReadBalancingStrategyFromConfiguration(configuration *pb.MirroredBlobAccessConfiguration_ReadBalancingStrategy) (mirrored.ReadBalancingStrategy, error) {
 	if configuration == nil {
-		return mirrored.NewWeightedReadBalancingStrategy(1, 1), nil
+		return mirrored.NewRoundRobinReadBalancingStrategy(), nil
 	}
 	switch kind := configuration.Kind.(type) {
-	case *pb.MirroredBlobAccessConfiguration_ReadBalancingStrategy_Weighted_:
-		backendAWeight, backendBWeight := kind.Weighted.BackendAWeight, kind.Weighted.BackendBWeight
-		if backendAWeight == 0 && backendBWeight == 0 {
-			return nil, status.Error(codes.InvalidArgument, "At least one backend weight must be non-zero")
+	case *pb.MirroredBlobAccessConfiguration_ReadBalancingStrategy_LatencyBased_:
+		adaptationPeriod := kind.LatencyBased.AdaptationPeriod
+		if err := adaptationPeriod.CheckValid(); err != nil {
+			return nil, util.StatusWrapWithCode(err, codes.InvalidArgument, "Invalid adaptation period")
 		}
-		return mirrored.NewWeightedReadBalancingStrategy(backendAWeight, backendBWeight), nil
+		if adaptationPeriod.AsDuration() <= 0 {
+			return nil, status.Error(codes.InvalidArgument, "Adaptation period must be positive")
+		}
+		return mirrored.NewLatencyBasedReadBalancingStrategy(clock.SystemClock, random.FastThreadSafeGenerator, adaptationPeriod.AsDuration()), nil
 	default:
 		return nil, status.Error(codes.InvalidArgument, "Unsupported read balancing strategy")
 	}
