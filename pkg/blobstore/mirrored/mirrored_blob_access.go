@@ -3,7 +3,6 @@ package mirrored
 import (
 	"context"
 	"sync"
-	"sync/atomic"
 
 	remoteexecution "github.com/bazelbuild/remote-apis/build/bazel/remote/execution/v2"
 	"github.com/buildbarn/bb-storage/pkg/blobstore"
@@ -40,7 +39,7 @@ type mirroredBlobAccess[T any] struct {
 	backendB       blobstore.BlobAccess[T]
 	replicatorAToB replication.BlobReplicator[T]
 	replicatorBToA replication.BlobReplicator[T]
-	round          atomic.Uint32
+	readBalancing  ReadBalancingStrategy
 }
 
 // NewMirroredBlobAccess creates a BlobAccess that applies operations to
@@ -48,7 +47,7 @@ type mirroredBlobAccess[T any] struct {
 // inconsistencies between the two storage backends are detected (i.e.,
 // a blob is only present in one of the backends), the blob is
 // replicated.
-func NewMirroredBlobAccess[T any](backendA, backendB blobstore.BlobAccess[T], replicatorAToB, replicatorBToA replication.BlobReplicator[T]) blobstore.BlobAccess[T] {
+func NewMirroredBlobAccess[T any](backendA, backendB blobstore.BlobAccess[T], replicatorAToB, replicatorBToA replication.BlobReplicator[T], readBalancing ReadBalancingStrategy) blobstore.BlobAccess[T] {
 	mirroredBlobAccessPrometheusMetrics.Do(func() {
 		prometheus.MustRegister(mirroredBlobAccessFindMissingSynchronizations)
 	})
@@ -58,12 +57,12 @@ func NewMirroredBlobAccess[T any](backendA, backendB blobstore.BlobAccess[T], re
 		backendB:       backendB,
 		replicatorAToB: replicatorAToB,
 		replicatorBToA: replicatorBToA,
+		readBalancing:  readBalancing,
 	}
 }
 
 func (ba *mirroredBlobAccess[T]) backendAndReplicator() (blobstore.BlobAccess[T], replication.BlobReplicator[T], string, string) {
-	// Alternate requests between storage backends.
-	if ba.round.Add(1)%2 == 1 {
+	if ba.readBalancing.ChooseBackend() == BackendA {
 		return ba.backendA, ba.replicatorBToA, "Backend A", "Backend B"
 	}
 	return ba.backendB, ba.replicatorAToB, "Backend B", "Backend A"
@@ -182,10 +181,9 @@ func (ba *mirroredBlobAccess[T]) Prefetch(ctx context.Context, digests digest.Se
 }
 
 func (ba *mirroredBlobAccess[T]) GetCapabilities(ctx context.Context, instanceName digest.InstanceName) (*remoteexecution.ServerCapabilities, error) {
-	// Alternate requests between storage backends.
 	var backend blobstore.BlobAccess[T]
 	var backendName string
-	if ba.round.Add(1)%2 == 1 {
+	if ba.readBalancing.ChooseBackend() == BackendA {
 		backend = ba.backendA
 		backendName = "Backend A"
 	} else {

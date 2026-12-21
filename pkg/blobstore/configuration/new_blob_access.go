@@ -150,8 +150,20 @@ func (nc *simpleNestedBlobAccessCreator[T]) newNestedBlobAccessBare(configuratio
 		if err != nil {
 			return BlobAccessInfo[T]{}, "", err
 		}
+		readBalancing := mirrored.NewWeightedReadBalancingStrategy(1, 1)
+		switch strategy := backend.Mirrored.ReadBalancingStrategy.GetKind().(type) {
+		case nil:
+		case *pb.MirroredBlobAccessConfiguration_ReadBalancingStrategy_Weighted_:
+			backendAWeight, backendBWeight := strategy.Weighted.BackendAWeight, strategy.Weighted.BackendBWeight
+			if backendAWeight == 0 && backendBWeight == 0 {
+				return BlobAccessInfo[T]{}, "", status.Error(codes.InvalidArgument, "At least one backend weight must be non-zero")
+			}
+			readBalancing = mirrored.NewWeightedReadBalancingStrategy(backendAWeight, backendBWeight)
+		default:
+			return BlobAccessInfo[T]{}, "", status.Error(codes.InvalidArgument, "Unsupported read balancing strategy")
+		}
 		return BlobAccessInfo[T]{
-			BlobAccess:      mirrored.NewMirroredBlobAccess(backendA.BlobAccess, backendB.BlobAccess, replicatorAToB, replicatorBToA),
+			BlobAccess:      mirrored.NewMirroredBlobAccess(backendA.BlobAccess, backendB.BlobAccess, replicatorAToB, replicatorBToA, readBalancing),
 			DigestKeyFormat: backendA.DigestKeyFormat.Combine(backendB.DigestKeyFormat),
 		}, "mirrored", nil
 	case *pb.BlobAccessConfiguration_Local:

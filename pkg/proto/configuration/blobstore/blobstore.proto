@@ -355,6 +355,40 @@ message MirroredBlobAccessConfiguration {
   // the secondary backend to the primary backend in case of
   // inconsistencies.
   BlobReplicatorConfiguration replicator_b_to_a = 4;
+
+  message ReadBalancingStrategy {
+    message Weighted {
+      // Relative share of Get() and GetCapabilities() requests sent to
+      // backend A.
+      uint32 backend_a_weight = 1;
+
+      // Relative share of Get() and GetCapabilities() requests sent to
+      // backend B.
+      uint32 backend_b_weight = 2;
+    }
+
+    oneof kind {
+      // Distribute requests between both backends according to fixed
+      // weights. At least one of the weights must be non-zero. Setting
+      // a weight to zero sends all requests to the other backend, with
+      // objects absent from it replicated from the backend that has
+      // weight zero.
+      //
+      // This can be used to keep read traffic within a single failure
+      // domain (e.g., an availability zone) when backend A and backend
+      // B are deployed in different domains, by giving the clients in
+      // each domain a configuration that only reads from the local
+      // backend.
+      Weighted weighted = 1;
+    }
+  }
+
+  // The strategy for choosing which backend serves Get() and
+  // GetCapabilities() requests. Put() and FindMissing() are unaffected:
+  // they are always sent to both backends, and FindMissing() continues
+  // to replicate objects in both directions. If unset, requests
+  // alternate between both backends.
+  ReadBalancingStrategy read_balancing_strategy = 5;
 }
 
 // LocalBlobAccess stores all data onto disk inside blocks. A block can
