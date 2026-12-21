@@ -1,6 +1,7 @@
 package mirrored
 
 import (
+	"context"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -17,8 +18,11 @@ const (
 )
 
 type ReadBalancingStrategy interface {
-	ChooseBackend() Backend
-	ReportPairedLatencies(backendA, backendB time.Duration)
+	ChooseBackend(ctx context.Context) Backend
+}
+
+type FindMissingObserver interface {
+	ObserveFindMissing(backendA, backendB time.Duration)
 }
 
 type roundRobinReadBalancingStrategy struct {
@@ -29,14 +33,12 @@ func NewRoundRobinReadBalancingStrategy() ReadBalancingStrategy {
 	return &roundRobinReadBalancingStrategy{}
 }
 
-func (s *roundRobinReadBalancingStrategy) ChooseBackend() Backend {
+func (s *roundRobinReadBalancingStrategy) ChooseBackend(ctx context.Context) Backend {
 	if s.round.Add(1)%2 == 1 {
 		return BackendA
 	}
 	return BackendB
 }
-
-func (roundRobinReadBalancingStrategy) ReportPairedLatencies(backendA, backendB time.Duration) {}
 
 type latencyBasedReadBalancingStrategy struct {
 	clock            clock.Clock
@@ -45,7 +47,7 @@ type latencyBasedReadBalancingStrategy struct {
 
 	lock                sync.Mutex
 	backendAProbability float64
-	lastReport          time.Time
+	lastObservation     time.Time
 }
 
 func NewLatencyBasedReadBalancingStrategy(clock clock.Clock, generator random.ThreadSafeGenerator, adaptationPeriod time.Duration) ReadBalancingStrategy {
@@ -54,11 +56,11 @@ func NewLatencyBasedReadBalancingStrategy(clock clock.Clock, generator random.Th
 		generator:           generator,
 		adaptationPeriod:    adaptationPeriod,
 		backendAProbability: 0.5,
-		lastReport:          clock.Now(),
+		lastObservation:     clock.Now(),
 	}
 }
 
-func (s *latencyBasedReadBalancingStrategy) ChooseBackend() Backend {
+func (s *latencyBasedReadBalancingStrategy) ChooseBackend(ctx context.Context) Backend {
 	s.lock.Lock()
 	backendAProbability := s.backendAProbability
 	s.lock.Unlock()
@@ -69,14 +71,14 @@ func (s *latencyBasedReadBalancingStrategy) ChooseBackend() Backend {
 	return BackendB
 }
 
-func (s *latencyBasedReadBalancingStrategy) ReportPairedLatencies(backendA, backendB time.Duration) {
+func (s *latencyBasedReadBalancingStrategy) ObserveFindMissing(backendA, backendB time.Duration) {
 	now := s.clock.Now()
 
 	s.lock.Lock()
 	defer s.lock.Unlock()
 
-	elapsed := min(max(now.Sub(s.lastReport), 0), s.adaptationPeriod/10)
-	s.lastReport = now
+	elapsed := min(max(now.Sub(s.lastObservation), 0), s.adaptationPeriod/10)
+	s.lastObservation = now
 	step := float64(elapsed) / float64(s.adaptationPeriod)
 	if backendA < backendB {
 		s.backendAProbability = min(s.backendAProbability+step, 1)

@@ -20,17 +20,17 @@ import (
 	"go.uber.org/mock/gomock"
 )
 
-type recordingReadBalancingStrategy struct {
-	backend mirrored.Backend
-	reports [][2]time.Duration
+type observingReadBalancingStrategy struct {
+	backend      mirrored.Backend
+	observations [][2]time.Duration
 }
 
-func (s *recordingReadBalancingStrategy) ChooseBackend() mirrored.Backend {
+func (s *observingReadBalancingStrategy) ChooseBackend(ctx context.Context) mirrored.Backend {
 	return s.backend
 }
 
-func (s *recordingReadBalancingStrategy) ReportPairedLatencies(backendA, backendB time.Duration) {
-	s.reports = append(s.reports, [2]time.Duration{backendA, backendB})
+func (s *observingReadBalancingStrategy) ObserveFindMissing(backendA, backendB time.Duration) {
+	s.observations = append(s.observations, [2]time.Duration{backendA, backendB})
 }
 
 func TestMirroredBlobAccessGet(t *testing.T) {
@@ -115,7 +115,7 @@ func TestMirroredBlobAccessGet(t *testing.T) {
 			replicatorAToB.EXPECT().ReplicateSingle(ctx, blobDigest).Return(chunk.NewChunk([]byte("Hello world")), nil),
 		)
 
-		blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, &recordingReadBalancingStrategy{backend: mirrored.BackendB}, clock.SystemClock)
+		blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, &observingReadBalancingStrategy{backend: mirrored.BackendB}, clock.SystemClock)
 		for i := 0; i < 2; i++ {
 			chunk, err := blobAccess.Get(ctx, blobDigest)
 			require.NoError(t, err)
@@ -192,7 +192,7 @@ func TestMirroredBlobAccessFindMissing(t *testing.T) {
 	onlyOnB := digestB.ToSingletonSet()
 	missingFromA := digest.NewSetBuilder(0).Add(digestNone).Add(digestB).Build()
 	missingFromB := digest.NewSetBuilder(0).Add(digestNone).Add(digestA).Build()
-	readBalancing := &recordingReadBalancingStrategy{}
+	readBalancing := &observingReadBalancingStrategy{}
 	blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, readBalancing, clock.SystemClock)
 
 	t.Run("Success", func(t *testing.T) {
@@ -210,32 +210,32 @@ func TestMirroredBlobAccessFindMissing(t *testing.T) {
 		missing, err := blobAccess.FindMissing(ctx, allDigests)
 		require.NoError(t, err)
 		require.Equal(t, digestNone.ToSingletonSet(), missing)
-		require.Len(t, readBalancing.reports, 1)
+		require.Len(t, readBalancing.observations, 1)
 	})
 
 	t.Run("FindMissingErrorBackendA", func(t *testing.T) {
-		readBalancing.reports = nil
+		readBalancing.observations = nil
 		backendA.EXPECT().FindMissing(gomock.Any(), allDigests).Return(digest.EmptySet, status.Error(codes.Internal, "Server on fire"))
 		backendB.EXPECT().FindMissing(gomock.Any(), allDigests).Return(missingFromB, nil)
 
 		_, err := blobAccess.FindMissing(ctx, allDigests)
 		testutil.RequireEqualStatus(t, status.Error(codes.Internal, "Backend A: Server on fire"), err)
-		require.Empty(t, readBalancing.reports)
+		require.Empty(t, readBalancing.observations)
 	})
 
 	t.Run("FindMissingErrorBackendB", func(t *testing.T) {
-		readBalancing.reports = nil
+		readBalancing.observations = nil
 		backendA.EXPECT().FindMissing(gomock.Any(), allDigests).Return(missingFromA, nil)
 		backendB.EXPECT().FindMissing(gomock.Any(), allDigests).Return(digest.EmptySet, status.Error(codes.Internal, "Server on fire"))
 
 		_, err := blobAccess.FindMissing(ctx, allDigests)
 		testutil.RequireEqualStatus(t, status.Error(codes.Internal, "Backend B: Server on fire"), err)
-		require.Empty(t, readBalancing.reports)
+		require.Empty(t, readBalancing.observations)
 	})
 
-	t.Run("ReportPairedLatencies", func(t *testing.T) {
+	t.Run("ObserveFindMissing", func(t *testing.T) {
 		clock := mock.NewMockClock(ctrl)
-		readBalancing := &recordingReadBalancingStrategy{}
+		readBalancing := &observingReadBalancingStrategy{}
 		blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, readBalancing, clock)
 
 		backendBDone := make(chan struct{})
@@ -258,7 +258,7 @@ func TestMirroredBlobAccessFindMissing(t *testing.T) {
 		missing, err := blobAccess.FindMissing(ctx, allDigests)
 		require.NoError(t, err)
 		require.Equal(t, digestNone.ToSingletonSet(), missing)
-		require.Equal(t, [][2]time.Duration{{3 * time.Millisecond, time.Millisecond}}, readBalancing.reports)
+		require.Equal(t, [][2]time.Duration{{3 * time.Millisecond, time.Millisecond}}, readBalancing.observations)
 	})
 
 	t.Run("ReplicateErrorAToB", func(t *testing.T) {
