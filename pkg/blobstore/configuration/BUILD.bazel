@@ -15,6 +15,7 @@ go_library(
         "iscc_blob_access_creator.go",
         "new_blob_access.go",
         "new_blob_replicator.go",
+        "new_read_balancing_strategy.go",
         "proto_blob_access_creator.go",
         "proto_blob_replicator_creator.go",
     ],
