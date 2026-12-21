@@ -9,9 +9,10 @@ import (
 )
 
 func NewReadBalancingStrategyFromConfiguration(configuration *pb.MirroredBlobAccessConfiguration_ReadBalancingStrategy) (mirrored.ReadBalancingStrategy, error) {
-	switch kind := configuration.GetKind().(type) {
-	case nil:
+	if configuration == nil {
 		return mirrored.NewWeightedReadBalancingStrategy(1, 1), nil
+	}
+	switch kind := configuration.Kind.(type) {
 	case *pb.MirroredBlobAccessConfiguration_ReadBalancingStrategy_Weighted_:
 		backendAWeight, backendBWeight := kind.Weighted.BackendAWeight, kind.Weighted.BackendBWeight
 		if backendAWeight == 0 && backendBWeight == 0 {
