@@ -41,7 +41,7 @@ var (
 			Subsystem: "blobstore",
 			Name:      "mirrored_blob_access_find_missing_duration_seconds",
 			Help:      "Amount of time spent per successful FindMissing() call on each backend, in seconds",
-			Buckets:   util.DecimalExponentialBuckets(-5, 6, 2),
+			Buckets:   util.DecimalExponentialBuckets(-4, 5, 5),
 		},
 		[]string{"backend"},
 	)
