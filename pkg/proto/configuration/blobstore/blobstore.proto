@@ -374,13 +374,13 @@ message MirroredBlobAccessConfiguration {
       // requests to the backend that responded first is increased,
       // proportionally to the time elapsed since the previous pair.
       //
-      // When backend A and backend B are deployed in different failure
-      // domains (e.g., availability zones), this causes clients to
-      // read from the backend in their own failure domain, without
-      // requiring any knowledge of the topology. If that backend gets
-      // overloaded and becomes slower than the other one, requests are
-      // gradually moved to the other backend, until the median
-      // latencies of both backends are equal.
+      // When one backend is closer to a client than the other (e.g., in
+      // the same availability zone), this causes the client to read
+      // from the closer backend, without requiring any knowledge of
+      // the topology. If the closer backend gets overloaded and becomes
+      // slower than the one farther away, requests are gradually moved
+      // to the backend farther away, until the median latencies of both
+      // backends are equal.
       //
       // Clients that do not call FindMissing() (e.g., ones that only
       // access the Action Cache) send requests to both backends with
