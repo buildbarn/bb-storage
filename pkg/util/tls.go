@@ -17,8 +17,6 @@ import (
 )
 
 var (
-	cipherSuiteIDs = map[string]uint16{}
-
 	tlsPrometheusMetrics sync.Once
 
 	tlsCertificateUsageClient = "client"
@@ -43,31 +41,6 @@ var (
 		[]string{"dns_name", "uri", "ip_address", "certificate_usage"},
 	)
 )
-
-func init() {
-	// Initialize the map of cipher suite IDs based on the ciphers
-	// supported by the Go TLS library.
-	for _, cipherSuite := range tls.CipherSuites() {
-		cipherSuiteIDs[cipherSuite.Name] = cipherSuite.ID
-	}
-}
-
-func getBaseTLSConfig(cipherSuites []string) (*tls.Config, error) {
-	tlsConfig := tls.Config{
-		MinVersion: tls.VersionTLS12,
-	}
-
-	// Resolve all provided cipher suite names.
-	for _, cipherSuite := range cipherSuites {
-		id, ok := cipherSuiteIDs[cipherSuite]
-		if !ok {
-			return nil, status.Errorf(codes.InvalidArgument, "Unsupported cipher suite: %#v", cipherSuite)
-		}
-		tlsConfig.CipherSuites = append(tlsConfig.CipherSuites, id)
-	}
-
-	return &tlsConfig, nil
-}
 
 func updateTLSCertificateExpiry(cert *tls.Certificate, certificateUsage string) error {
 	// Expose Prometheus metrics on certificate expiration.
@@ -157,11 +130,10 @@ func NewTLSConfigFromClientConfiguration(configuration *pb.ClientConfiguration) 
 		return nil, nil
 	}
 
-	tlsConfig, err := getBaseTLSConfig(configuration.CipherSuites)
-	if err != nil {
-		return nil, err
+	tlsConfig := tls.Config{
+		MinVersion: tls.VersionTLS13,
+		ServerName: configuration.ServerName,
 	}
-	tlsConfig.ServerName = configuration.ServerName
 
 	// No client TLS is used when this is unset.
 	if configuration.ClientKeyPair != nil {
@@ -184,7 +156,7 @@ func NewTLSConfigFromClientConfiguration(configuration *pb.ClientConfiguration) 
 		tlsConfig.RootCAs = pool
 	}
 
-	return tlsConfig, nil
+	return &tlsConfig, nil
 }
 
 // NewTLSConfigFromServerConfiguration creates a TLS configuration
@@ -201,16 +173,15 @@ func NewTLSConfigFromServerConfiguration(configuration *pb.ServerConfiguration, 
 		return nil, nil
 	}
 
-	tlsConfig, err := getBaseTLSConfig(configuration.CipherSuites)
-	if err != nil {
-		return nil, err
+	tlsConfig := tls.Config{
+		MinVersion: tls.VersionTLS13,
 	}
 	if requestClientCertificate {
 		tlsConfig.ClientAuth = tls.RequestClientCert
 	}
 
 	if configuration.ServerKeyPair == nil {
-		return nil, StatusWrapWithCode(err, codes.InvalidArgument, "Missing server_key_pair configuration")
+		return nil, status.Error(codes.InvalidArgument, "Missing server_key_pair configuration")
 	}
 
 	// Require the use of server-side certificates.
@@ -222,5 +193,5 @@ func NewTLSConfigFromServerConfiguration(configuration *pb.ServerConfiguration, 
 		return getLatestCert(), nil
 	}
 
-	return tlsConfig, nil
+	return &tlsConfig, nil
 }

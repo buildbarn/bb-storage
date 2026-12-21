@@ -57,7 +57,6 @@ func newClientDialOptionsFromTLSConfig(tlsConfig *tls.Config) ([]grpc.DialOption
 	opts := advancedtls.Options{
 		MinTLSVersion: tlsConfig.MinVersion,
 		MaxTLSVersion: tlsConfig.MaxVersion,
-		CipherSuites:  tlsConfig.CipherSuites,
 		IdentityOptions: advancedtls.IdentityCertificateOptions{
 			GetIdentityCertificatesForClient: tlsConfig.GetClientCertificate,
 		},

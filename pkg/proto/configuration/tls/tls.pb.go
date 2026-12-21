@@ -25,7 +25,6 @@ const (
 type ClientConfiguration struct {
 	state                        protoimpl.MessageState `protogen:"open.v1"`
 	ServerCertificateAuthorities string                 `protobuf:"bytes,1,opt,name=server_certificate_authorities,json=serverCertificateAuthorities,proto3" json:"server_certificate_authorities,omitempty"`
-	CipherSuites                 []string               `protobuf:"bytes,4,rep,name=cipher_suites,json=cipherSuites,proto3" json:"cipher_suites,omitempty"`
 	ServerName                   string                 `protobuf:"bytes,5,opt,name=server_name,json=serverName,proto3" json:"server_name,omitempty"`
 	ClientKeyPair                *X509KeyPair           `protobuf:"bytes,6,opt,name=client_key_pair,json=clientKeyPair,proto3" json:"client_key_pair,omitempty"`
 	unknownFields                protoimpl.UnknownFields
@@ -69,13 +68,6 @@ func (x *ClientConfiguration) GetServerCertificateAuthorities() string {
 	return ""
 }
 
-func (x *ClientConfiguration) GetCipherSuites() []string {
-	if x != nil {
-		return x.CipherSuites
-	}
-	return nil
-}
-
 func (x *ClientConfiguration) GetServerName() string {
 	if x != nil {
 		return x.ServerName
@@ -92,7 +84,6 @@ func (x *ClientConfiguration) GetClientKeyPair() *X509KeyPair {
 
 type ServerConfiguration struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	CipherSuites  []string               `protobuf:"bytes,3,rep,name=cipher_suites,json=cipherSuites,proto3" json:"cipher_suites,omitempty"`
 	ServerKeyPair *X509KeyPair           `protobuf:"bytes,4,opt,name=server_key_pair,json=serverKeyPair,proto3" json:"server_key_pair,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -126,13 +117,6 @@ func (x *ServerConfiguration) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ServerConfiguration.ProtoReflect.Descriptor instead.
 func (*ServerConfiguration) Descriptor() ([]byte, []int) {
 	return file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_rawDescGZIP(), []int{1}
-}
-
-func (x *ServerConfiguration) GetCipherSuites() []string {
-	if x != nil {
-		return x.CipherSuites
-	}
-	return nil
 }
 
 func (x *ServerConfiguration) GetServerKeyPair() *X509KeyPair {
@@ -340,16 +324,14 @@ var File_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto p
 
 const file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_rawDesc = "" +
 	"\n" +
-	"Egithub.com/buildbarn/bb-storage/pkg/proto/configuration/tls/tls.proto\x12\x1bbuildbarn.configuration.tls\x1a\x1egoogle/protobuf/duration.proto\"\xff\x01\n" +
+	"Egithub.com/buildbarn/bb-storage/pkg/proto/configuration/tls/tls.proto\x12\x1bbuildbarn.configuration.tls\x1a\x1egoogle/protobuf/duration.proto\"\xe0\x01\n" +
 	"\x13ClientConfiguration\x12D\n" +
-	"\x1eserver_certificate_authorities\x18\x01 \x01(\tR\x1cserverCertificateAuthorities\x12#\n" +
-	"\rcipher_suites\x18\x04 \x03(\tR\fcipherSuites\x12\x1f\n" +
+	"\x1eserver_certificate_authorities\x18\x01 \x01(\tR\x1cserverCertificateAuthorities\x12\x1f\n" +
 	"\vserver_name\x18\x05 \x01(\tR\n" +
 	"serverName\x12P\n" +
-	"\x0fclient_key_pair\x18\x06 \x01(\v2(.buildbarn.configuration.tls.X509KeyPairR\rclientKeyPairJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04\"\x98\x01\n" +
-	"\x13ServerConfiguration\x12#\n" +
-	"\rcipher_suites\x18\x03 \x03(\tR\fcipherSuites\x12P\n" +
-	"\x0fserver_key_pair\x18\x04 \x01(\v2(.buildbarn.configuration.tls.X509KeyPairR\rserverKeyPairJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03\"\x9e\x03\n" +
+	"\x0fclient_key_pair\x18\x06 \x01(\v2(.buildbarn.configuration.tls.X509KeyPairR\rclientKeyPairJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x04\x10\x05\"y\n" +
+	"\x13ServerConfiguration\x12P\n" +
+	"\x0fserver_key_pair\x18\x04 \x01(\v2(.buildbarn.configuration.tls.X509KeyPairR\rserverKeyPairJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03J\x04\b\x03\x10\x04\"\x9e\x03\n" +
 	"\vX509KeyPair\x12I\n" +
 	"\x06inline\x18\x01 \x01(\v2/.buildbarn.configuration.tls.X509KeyPair.InlineH\x00R\x06inline\x12F\n" +
 	"\x05files\x18\x02 \x01(\v2..buildbarn.configuration.tls.X509KeyPair.FilesH\x00R\x05files\x1aK\n" +
