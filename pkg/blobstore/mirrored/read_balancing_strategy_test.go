@@ -14,7 +14,7 @@ import (
 func TestRoundRobinReadBalancingStrategy(t *testing.T) {
 	a, b := mirrored.BackendA, mirrored.BackendB
 	strategy := mirrored.NewRoundRobinReadBalancingStrategy()
-	strategy.ReportFindMissingDurations(time.Millisecond, 2*time.Millisecond)
+	strategy.ReportPairedLatencies(time.Millisecond, 2*time.Millisecond)
 
 	actual := make([]mirrored.Backend, 0, 6)
 	for range 6 {
@@ -43,7 +43,7 @@ func TestLatencyBasedReadBalancingStrategy(t *testing.T) {
 	}
 	report := func(now time.Time, backendA, backendB time.Duration) {
 		clock.EXPECT().Now().Return(now)
-		strategy.ReportFindMissingDurations(backendA, backendB)
+		strategy.ReportPairedLatencies(backendA, backendB)
 	}
 
 	t.Run("Initial", func(t *testing.T) {

@@ -151,7 +151,7 @@ func (ba *mirroredBlobAccess[T]) FindMissing(ctx context.Context, digests digest
 	}
 	mirroredBlobAccessFindMissingDurationSecondsBackendA.Observe(durationA.Seconds())
 	mirroredBlobAccessFindMissingDurationSecondsBackendB.Observe(durationB.Seconds())
-	ba.readBalancing.ReportFindMissingDurations(durationA, durationB)
+	ba.readBalancing.ReportPairedLatencies(durationA, durationB)
 
 	// Determine inconsistencies between both backends.
 	missingFromA, missingFromBoth, missingFromB := digest.GetDifferenceAndIntersection(resultsA, resultsB)

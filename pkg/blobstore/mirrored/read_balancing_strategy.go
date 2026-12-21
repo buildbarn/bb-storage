@@ -18,7 +18,7 @@ const (
 
 type ReadBalancingStrategy interface {
 	ChooseBackend() Backend
-	ReportFindMissingDurations(backendA, backendB time.Duration)
+	ReportPairedLatencies(backendA, backendB time.Duration)
 }
 
 type roundRobinReadBalancingStrategy struct {
@@ -36,7 +36,7 @@ func (s *roundRobinReadBalancingStrategy) ChooseBackend() Backend {
 	return BackendB
 }
 
-func (roundRobinReadBalancingStrategy) ReportFindMissingDurations(backendA, backendB time.Duration) {}
+func (roundRobinReadBalancingStrategy) ReportPairedLatencies(backendA, backendB time.Duration) {}
 
 type latencyBasedReadBalancingStrategy struct {
 	clock            clock.Clock
@@ -69,7 +69,7 @@ func (s *latencyBasedReadBalancingStrategy) ChooseBackend() Backend {
 	return BackendB
 }
 
-func (s *latencyBasedReadBalancingStrategy) ReportFindMissingDurations(backendA, backendB time.Duration) {
+func (s *latencyBasedReadBalancingStrategy) ReportPairedLatencies(backendA, backendB time.Duration) {
 	now := s.clock.Now()
 
 	s.lock.Lock()

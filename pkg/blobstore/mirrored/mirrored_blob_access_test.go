@@ -29,7 +29,7 @@ func (s *recordingReadBalancingStrategy) ChooseBackend() mirrored.Backend {
 	return s.backend
 }
 
-func (s *recordingReadBalancingStrategy) ReportFindMissingDurations(backendA, backendB time.Duration) {
+func (s *recordingReadBalancingStrategy) ReportPairedLatencies(backendA, backendB time.Duration) {
 	s.reports = append(s.reports, [2]time.Duration{backendA, backendB})
 }
 
@@ -233,7 +233,7 @@ func TestMirroredBlobAccessFindMissing(t *testing.T) {
 		require.Empty(t, readBalancing.reports)
 	})
 
-	t.Run("ReportFindMissingDurations", func(t *testing.T) {
+	t.Run("ReportPairedLatencies", func(t *testing.T) {
 		clock := mock.NewMockClock(ctrl)
 		readBalancing := &recordingReadBalancingStrategy{}
 		blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, readBalancing, clock)
