@@ -16,6 +16,8 @@ func NewReadBalancingStrategyFromConfiguration(configuration *pb.MirroredBlobAcc
 		return mirrored.NewRoundRobinReadBalancingStrategy(), nil
 	}
 	switch kind := configuration.Kind.(type) {
+	case *pb.MirroredBlobAccessConfiguration_ReadBalancingStrategy_RoundRobin:
+		return mirrored.NewRoundRobinReadBalancingStrategy(), nil
 	case *pb.MirroredBlobAccessConfiguration_ReadBalancingStrategy_LatencyBased_:
 		adaptationPeriod := kind.LatencyBased.AdaptationPeriod
 		if err := adaptationPeriod.CheckValid(); err != nil {

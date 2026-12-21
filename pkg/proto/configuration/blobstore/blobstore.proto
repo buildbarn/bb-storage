@@ -367,6 +367,9 @@ message MirroredBlobAccessConfiguration {
     }
 
     oneof kind {
+      // Alternate between both backends, starting with backend A.
+      google.protobuf.Empty round_robin = 1;
+
       // Prefer the backend that responds to FindMissing() more
       // quickly. Every call to FindMissing() is sent to both backends
       // with the same set of digests, which yields a pair of latency
@@ -385,15 +388,15 @@ message MirroredBlobAccessConfiguration {
       // Clients that do not call FindMissing() (e.g., ones that only
       // access the Action Cache) send requests to both backends with
       // equal probability.
-      LatencyBased latency_based = 1;
+      LatencyBased latency_based = 2;
     }
   }
 
   // The strategy for choosing which backend serves Get() and
   // GetCapabilities() requests. Put() and FindMissing() are unaffected:
   // they are always sent to both backends, and FindMissing() continues
-  // to replicate objects in both directions. If unset, requests
-  // alternate between both backends.
+  // to replicate objects in both directions. If unset, round_robin is
+  // used.
   ReadBalancingStrategy read_balancing_strategy = 5;
 }
 

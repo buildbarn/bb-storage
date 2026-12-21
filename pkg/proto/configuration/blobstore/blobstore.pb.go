@@ -1880,6 +1880,7 @@ type MirroredBlobAccessConfiguration_ReadBalancingStrategy struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Kind:
 	//
+	//	*MirroredBlobAccessConfiguration_ReadBalancingStrategy_RoundRobin
 	//	*MirroredBlobAccessConfiguration_ReadBalancingStrategy_LatencyBased_
 	Kind          isMirroredBlobAccessConfiguration_ReadBalancingStrategy_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
@@ -1923,6 +1924,15 @@ func (x *MirroredBlobAccessConfiguration_ReadBalancingStrategy) GetKind() isMirr
 	return nil
 }
 
+func (x *MirroredBlobAccessConfiguration_ReadBalancingStrategy) GetRoundRobin() *emptypb.Empty {
+	if x != nil {
+		if x, ok := x.Kind.(*MirroredBlobAccessConfiguration_ReadBalancingStrategy_RoundRobin); ok {
+			return x.RoundRobin
+		}
+	}
+	return nil
+}
+
 func (x *MirroredBlobAccessConfiguration_ReadBalancingStrategy) GetLatencyBased() *MirroredBlobAccessConfiguration_ReadBalancingStrategy_LatencyBased {
 	if x != nil {
 		if x, ok := x.Kind.(*MirroredBlobAccessConfiguration_ReadBalancingStrategy_LatencyBased_); ok {
@@ -1936,8 +1946,15 @@ type isMirroredBlobAccessConfiguration_ReadBalancingStrategy_Kind interface {
 	isMirroredBlobAccessConfiguration_ReadBalancingStrategy_Kind()
 }
 
+type MirroredBlobAccessConfiguration_ReadBalancingStrategy_RoundRobin struct {
+	RoundRobin *emptypb.Empty `protobuf:"bytes,1,opt,name=round_robin,json=roundRobin,proto3,oneof"`
+}
+
 type MirroredBlobAccessConfiguration_ReadBalancingStrategy_LatencyBased_ struct {
-	LatencyBased *MirroredBlobAccessConfiguration_ReadBalancingStrategy_LatencyBased `protobuf:"bytes,1,opt,name=latency_based,json=latencyBased,proto3,oneof"`
+	LatencyBased *MirroredBlobAccessConfiguration_ReadBalancingStrategy_LatencyBased `protobuf:"bytes,2,opt,name=latency_based,json=latencyBased,proto3,oneof"`
+}
+
+func (*MirroredBlobAccessConfiguration_ReadBalancingStrategy_RoundRobin) isMirroredBlobAccessConfiguration_ReadBalancingStrategy_Kind() {
 }
 
 func (*MirroredBlobAccessConfiguration_ReadBalancingStrategy_LatencyBased_) isMirroredBlobAccessConfiguration_ReadBalancingStrategy_Kind() {
@@ -2189,15 +2206,17 @@ const file_github_com_buildbarn_bb_storage_pkg_proto_configuration_blobstore_blo
 	"\x06weight\x18\x02 \x01(\rR\x06weight\x1a\x83\x01\n" +
 	"\vShardsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12^\n" +
-	"\x05value\x18\x02 \x01(\v2H.buildbarn.configuration.blobstore.ShardingBlobAccessConfiguration.ShardR\x05value:\x028\x01J\x04\b\x01\x10\x02J\x04\b\x03\x10\x04\"\xc5\x06\n" +
+	"\x05value\x18\x02 \x01(\v2H.buildbarn.configuration.blobstore.ShardingBlobAccessConfiguration.ShardR\x05value:\x028\x01J\x04\b\x01\x10\x02J\x04\b\x03\x10\x04\"\x80\a\n" +
 	"\x1fMirroredBlobAccessConfiguration\x12W\n" +
 	"\tbackend_a\x18\x01 \x01(\v2:.buildbarn.configuration.blobstore.BlobAccessConfigurationR\bbackendA\x12W\n" +
 	"\tbackend_b\x18\x02 \x01(\v2:.buildbarn.configuration.blobstore.BlobAccessConfigurationR\bbackendB\x12i\n" +
 	"\x11replicator_a_to_b\x18\x03 \x01(\v2>.buildbarn.configuration.blobstore.BlobReplicatorConfigurationR\x0ereplicatorAToB\x12i\n" +
 	"\x11replicator_b_to_a\x18\x04 \x01(\v2>.buildbarn.configuration.blobstore.BlobReplicatorConfigurationR\x0ereplicatorBToA\x12\x90\x01\n" +
-	"\x17read_balancing_strategy\x18\x05 \x01(\v2X.buildbarn.configuration.blobstore.MirroredBlobAccessConfiguration.ReadBalancingStrategyR\x15readBalancingStrategy\x1a\x86\x02\n" +
-	"\x15ReadBalancingStrategy\x12\x8c\x01\n" +
-	"\rlatency_based\x18\x01 \x01(\v2e.buildbarn.configuration.blobstore.MirroredBlobAccessConfiguration.ReadBalancingStrategy.LatencyBasedH\x00R\flatencyBased\x1aV\n" +
+	"\x17read_balancing_strategy\x18\x05 \x01(\v2X.buildbarn.configuration.blobstore.MirroredBlobAccessConfiguration.ReadBalancingStrategyR\x15readBalancingStrategy\x1a\xc1\x02\n" +
+	"\x15ReadBalancingStrategy\x129\n" +
+	"\vround_robin\x18\x01 \x01(\v2\x16.google.protobuf.EmptyH\x00R\n" +
+	"roundRobin\x12\x8c\x01\n" +
+	"\rlatency_based\x18\x02 \x01(\v2e.buildbarn.configuration.blobstore.MirroredBlobAccessConfiguration.ReadBalancingStrategy.LatencyBasedH\x00R\flatencyBased\x1aV\n" +
 	"\fLatencyBased\x12F\n" +
 	"\x11adaptation_period\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\x10adaptationPeriodB\x06\n" +
 	"\x04kind\"\x88\t\n" +
@@ -2433,17 +2452,18 @@ var file_github_com_buildbarn_bb_storage_pkg_proto_configuration_blobstore_blobs
 	2,  // 74: buildbarn.configuration.blobstore.ChunkMappingValidatingBlobAccessConfiguration.backend:type_name -> buildbarn.configuration.blobstore.BlobAccessConfiguration
 	2,  // 75: buildbarn.configuration.blobstore.ShardingBlobAccessConfiguration.Shard.backend:type_name -> buildbarn.configuration.blobstore.BlobAccessConfiguration
 	23, // 76: buildbarn.configuration.blobstore.ShardingBlobAccessConfiguration.ShardsEntry.value:type_name -> buildbarn.configuration.blobstore.ShardingBlobAccessConfiguration.Shard
-	26, // 77: buildbarn.configuration.blobstore.MirroredBlobAccessConfiguration.ReadBalancingStrategy.latency_based:type_name -> buildbarn.configuration.blobstore.MirroredBlobAccessConfiguration.ReadBalancingStrategy.LatencyBased
-	41, // 78: buildbarn.configuration.blobstore.MirroredBlobAccessConfiguration.ReadBalancingStrategy.LatencyBased.adaptation_period:type_name -> google.protobuf.Duration
-	43, // 79: buildbarn.configuration.blobstore.LocalBlobAccessConfiguration.BlocksOnBlockDevice.source:type_name -> buildbarn.configuration.blockdevice.Configuration
-	41, // 80: buildbarn.configuration.blobstore.LocalBlobAccessConfiguration.Persistent.minimum_epoch_interval:type_name -> google.protobuf.Duration
-	15, // 81: buildbarn.configuration.blobstore.DemultiplexingBlobAccessConfiguration.InstanceNamePrefixesEntry.value:type_name -> buildbarn.configuration.blobstore.DemultiplexedBlobAccessConfiguration
-	2,  // 82: buildbarn.configuration.blobstore.WithLabelsBlobAccessConfiguration.LabelsEntry.value:type_name -> buildbarn.configuration.blobstore.BlobAccessConfiguration
-	83, // [83:83] is the sub-list for method output_type
-	83, // [83:83] is the sub-list for method input_type
-	83, // [83:83] is the sub-list for extension type_name
-	83, // [83:83] is the sub-list for extension extendee
-	0,  // [0:83] is the sub-list for field type_name
+	39, // 77: buildbarn.configuration.blobstore.MirroredBlobAccessConfiguration.ReadBalancingStrategy.round_robin:type_name -> google.protobuf.Empty
+	26, // 78: buildbarn.configuration.blobstore.MirroredBlobAccessConfiguration.ReadBalancingStrategy.latency_based:type_name -> buildbarn.configuration.blobstore.MirroredBlobAccessConfiguration.ReadBalancingStrategy.LatencyBased
+	41, // 79: buildbarn.configuration.blobstore.MirroredBlobAccessConfiguration.ReadBalancingStrategy.LatencyBased.adaptation_period:type_name -> google.protobuf.Duration
+	43, // 80: buildbarn.configuration.blobstore.LocalBlobAccessConfiguration.BlocksOnBlockDevice.source:type_name -> buildbarn.configuration.blockdevice.Configuration
+	41, // 81: buildbarn.configuration.blobstore.LocalBlobAccessConfiguration.Persistent.minimum_epoch_interval:type_name -> google.protobuf.Duration
+	15, // 82: buildbarn.configuration.blobstore.DemultiplexingBlobAccessConfiguration.InstanceNamePrefixesEntry.value:type_name -> buildbarn.configuration.blobstore.DemultiplexedBlobAccessConfiguration
+	2,  // 83: buildbarn.configuration.blobstore.WithLabelsBlobAccessConfiguration.LabelsEntry.value:type_name -> buildbarn.configuration.blobstore.BlobAccessConfiguration
+	84, // [84:84] is the sub-list for method output_type
+	84, // [84:84] is the sub-list for method input_type
+	84, // [84:84] is the sub-list for extension type_name
+	84, // [84:84] is the sub-list for extension extendee
+	0,  // [0:84] is the sub-list for field type_name
 }
 
 func init() {
@@ -2488,6 +2508,7 @@ func file_github_com_buildbarn_bb_storage_pkg_proto_configuration_blobstore_blob
 		(*BlobReplicatorConfiguration_ConcurrencyLimiting)(nil),
 	}
 	file_github_com_buildbarn_bb_storage_pkg_proto_configuration_blobstore_blobstore_proto_msgTypes[25].OneofWrappers = []any{
+		(*MirroredBlobAccessConfiguration_ReadBalancingStrategy_RoundRobin)(nil),
 		(*MirroredBlobAccessConfiguration_ReadBalancingStrategy_LatencyBased_)(nil),
 	}
 	type x struct{}
