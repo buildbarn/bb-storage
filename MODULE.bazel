@@ -104,7 +104,10 @@ go_deps_dev.gazelle_override(
     path = "github.com/cncf/xds/go",
 )
 go_deps_dev.module_override(
-    patches = ["//:patches/com_github_grpc_ecosystem_go_grpc_prometheus/client-metrics-prevent-handled-twice.diff"],
+    patches = [
+        "//:patches/com_github_grpc_ecosystem_go_grpc_prometheus/client-metrics-prevent-handled-twice.diff",
+        "//:patches/com_github_grpc_ecosystem_go_grpc_prometheus/server-metrics-validate-method.diff",
+    ],
     path = "github.com/grpc-ecosystem/go-grpc-prometheus",
 )
 go_deps_dev.module_override(
