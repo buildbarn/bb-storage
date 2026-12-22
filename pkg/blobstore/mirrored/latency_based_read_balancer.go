@@ -21,6 +21,9 @@ type latencyBasedReadBalancer struct {
 	lastObservation     time.Time
 }
 
+// NewLatencyBasedReadBalancer creates a ReadBalancer that gradually
+// shifts reads towards the backend with the lowest observed FindMissing()
+// latency. The adaptation period controls how quickly reads are shifted.
 func NewLatencyBasedReadBalancer(clock clock.Clock, generator random.ThreadSafeGenerator, adaptationPeriod time.Duration) ReadBalancer {
 	if adaptationPeriod <= 0 {
 		panic("Adaptation period must be positive")

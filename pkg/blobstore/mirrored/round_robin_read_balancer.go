@@ -10,6 +10,8 @@ type roundRobinReadBalancer struct {
 	round atomic.Uint32
 }
 
+// NewRoundRobinReadBalancer creates a ReadBalancer that alternates
+// between both backends.
 func NewRoundRobinReadBalancer() ReadBalancer {
 	return &roundRobinReadBalancer{}
 }
@@ -21,4 +23,4 @@ func (rb *roundRobinReadBalancer) ChooseBackend(ctx context.Context) Backend {
 	return BackendB
 }
 
-func (rb *roundRobinReadBalancer) ObserveFindMissing(backendA, backendB time.Duration) {}
+func (*roundRobinReadBalancer) ObserveFindMissing(backendA, backendB time.Duration) {}

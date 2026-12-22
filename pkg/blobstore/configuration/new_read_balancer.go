@@ -11,6 +11,9 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+// NewReadBalancerFromConfiguration creates a ReadBalancer for
+// MirroredBlobAccess based on options specified in a configuration message.
+// Reads are balanced round-robin if no configuration is provided.
 func NewReadBalancerFromConfiguration(configuration *pb.MirroredBlobAccessConfiguration_ReadBalancingStrategy) (mirrored.ReadBalancer, error) {
 	if configuration == nil {
 		return mirrored.NewRoundRobinReadBalancer(), nil
