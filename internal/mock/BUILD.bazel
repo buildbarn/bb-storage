@@ -96,6 +96,16 @@ gomock(
 )
 
 gomock(
+    name = "blobstore_mirrored",
+    out = "blobstore_mirrored.go",
+    interfaces = ["ReadBalancer"],
+    library = "//pkg/blobstore/mirrored",
+    mockgen_model_library = "@org_uber_go_mock//mockgen/model",
+    mockgen_tool = "@org_uber_go_mock//mockgen",
+    package = "mock",
+)
+
+gomock(
     name = "blobstore_replication",
     out = "blobstore_replication.go",
     interfaces = ["BlobReplicator"],
@@ -414,6 +424,7 @@ go_library(
         "blobstore_blobaccess.go",
         "blobstore_demultiplexing.go",
         "blobstore_local.go",
+        "blobstore_mirrored.go",
         "blobstore_replication.go",
         "blobstore_sharding.go",
         "blockdevice.go",
@@ -449,6 +460,7 @@ go_library(
         "//pkg/blobstore/chunk",
         "//pkg/blobstore/coder",
         "//pkg/blobstore/local",
+        "//pkg/blobstore/mirrored",
         "//pkg/blobstore/sharding",
         "//pkg/builder",
         "//pkg/cas",

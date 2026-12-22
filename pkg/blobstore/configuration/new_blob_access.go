@@ -150,12 +150,12 @@ func (nc *simpleNestedBlobAccessCreator[T]) newNestedBlobAccessBare(configuratio
 		if err != nil {
 			return BlobAccessInfo[T]{}, "", err
 		}
-		readBalancing, err := NewReadBalancingStrategyFromConfiguration(backend.Mirrored.ReadBalancingStrategy)
+		readBalancer, err := NewReadBalancerFromConfiguration(backend.Mirrored.ReadBalancingStrategy)
 		if err != nil {
-			return BlobAccessInfo[T]{}, "", util.StatusWrap(err, "Failed to create read balancing strategy")
+			return BlobAccessInfo[T]{}, "", util.StatusWrap(err, "Failed to create read balancer")
 		}
 		return BlobAccessInfo[T]{
-			BlobAccess:      mirrored.NewMirroredBlobAccess(backendA.BlobAccess, backendB.BlobAccess, replicatorAToB, replicatorBToA, readBalancing, clock.SystemClock),
+			BlobAccess:      mirrored.NewMirroredBlobAccess(backendA.BlobAccess, backendB.BlobAccess, replicatorAToB, replicatorBToA, readBalancer, clock.SystemClock),
 			DigestKeyFormat: backendA.DigestKeyFormat.Combine(backendB.DigestKeyFormat),
 		}, "mirrored", nil
 	case *pb.BlobAccessConfiguration_Local:

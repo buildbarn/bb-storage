@@ -54,8 +54,7 @@ type mirroredBlobAccess[T any] struct {
 	backendB       blobstore.BlobAccess[T]
 	replicatorAToB replication.BlobReplicator[T]
 	replicatorBToA replication.BlobReplicator[T]
-	readBalancing  ReadBalancingStrategy
-	observer       FindMissingObserver
+	readBalancer   ReadBalancer
 	clock          clock.Clock
 }
 
@@ -64,26 +63,24 @@ type mirroredBlobAccess[T any] struct {
 // inconsistencies between the two storage backends are detected (i.e.,
 // a blob is only present in one of the backends), the blob is
 // replicated.
-func NewMirroredBlobAccess[T any](backendA, backendB blobstore.BlobAccess[T], replicatorAToB, replicatorBToA replication.BlobReplicator[T], readBalancing ReadBalancingStrategy, clock clock.Clock) blobstore.BlobAccess[T] {
+func NewMirroredBlobAccess[T any](backendA, backendB blobstore.BlobAccess[T], replicatorAToB, replicatorBToA replication.BlobReplicator[T], readBalancer ReadBalancer, clock clock.Clock) blobstore.BlobAccess[T] {
 	mirroredBlobAccessPrometheusMetrics.Do(func() {
 		prometheus.MustRegister(mirroredBlobAccessFindMissingSynchronizations)
 		prometheus.MustRegister(mirroredBlobAccessFindMissingDurationSeconds)
 	})
 
-	observer, _ := readBalancing.(FindMissingObserver)
 	return &mirroredBlobAccess[T]{
 		backendA:       backendA,
 		backendB:       backendB,
 		replicatorAToB: replicatorAToB,
 		replicatorBToA: replicatorBToA,
-		readBalancing:  readBalancing,
-		observer:       observer,
+		readBalancer:   readBalancer,
 		clock:          clock,
 	}
 }
 
 func (ba *mirroredBlobAccess[T]) backendAndReplicator(ctx context.Context) (blobstore.BlobAccess[T], replication.BlobReplicator[T], string, string) {
-	if ba.readBalancing.ChooseBackend(ctx) == BackendA {
+	if ba.readBalancer.ChooseBackend(ctx) == BackendA {
 		return ba.backendA, ba.replicatorBToA, "Backend A", "Backend B"
 	}
 	return ba.backendB, ba.replicatorAToB, "Backend B", "Backend A"
@@ -154,9 +151,7 @@ func (ba *mirroredBlobAccess[T]) FindMissing(ctx context.Context, digests digest
 	}
 	mirroredBlobAccessFindMissingDurationSecondsBackendA.Observe(durationA.Seconds())
 	mirroredBlobAccessFindMissingDurationSecondsBackendB.Observe(durationB.Seconds())
-	if ba.observer != nil {
-		ba.observer.ObserveFindMissing(durationA, durationB)
-	}
+	ba.readBalancer.ObserveFindMissing(durationA, durationB)
 
 	// Determine inconsistencies between both backends.
 	missingFromA, missingFromBoth, missingFromB := digest.GetDifferenceAndIntersection(resultsA, resultsB)
@@ -213,7 +208,7 @@ func (ba *mirroredBlobAccess[T]) Prefetch(ctx context.Context, digests digest.Se
 func (ba *mirroredBlobAccess[T]) GetCapabilities(ctx context.Context, instanceName digest.InstanceName) (*remoteexecution.ServerCapabilities, error) {
 	var backend blobstore.BlobAccess[T]
 	var backendName string
-	if ba.readBalancing.ChooseBackend(ctx) == BackendA {
+	if ba.readBalancer.ChooseBackend(ctx) == BackendA {
 		backend = ba.backendA
 		backendName = "Backend A"
 	} else {

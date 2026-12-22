@@ -3,8 +3,10 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "mirrored",
     srcs = [
+        "latency_based_read_balancer.go",
         "mirrored_blob_access.go",
-        "read_balancing_strategy.go",
+        "read_balancer.go",
+        "round_robin_read_balancer.go",
     ],
     importpath = "github.com/buildbarn/bb-storage/pkg/blobstore/mirrored",
     visibility = ["//visibility:public"],
@@ -26,8 +28,9 @@ go_library(
 go_test(
     name = "mirrored_test",
     srcs = [
+        "latency_based_read_balancer_test.go",
         "mirrored_blob_access_test.go",
-        "read_balancing_strategy_test.go",
+        "round_robin_read_balancer_test.go",
     ],
     deps = [
         ":mirrored",
