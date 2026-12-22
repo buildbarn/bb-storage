@@ -26,7 +26,7 @@ import (
 	pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/global"
 	"github.com/buildbarn/bb-storage/pkg/util"
 	"github.com/gorilla/mux"
-	grpc_prometheus "github.com/grpc-ecosystem/go-grpc-prometheus"
+	grpc_prometheus "github.com/grpc-ecosystem/go-grpc-middleware/providers/prometheus"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/prometheus/client_golang/prometheus/push"
@@ -151,13 +151,14 @@ func ApplyConfiguration(configuration *pb.Configuration, group program.Group) (*
 	// Install Prometheus gRPC interceptors, only if the metrics
 	// endpoint or Pushgateway is enabled.
 	if configuration.GetDiagnosticsHttpServer().GetEnablePrometheus() || configuration.GetPrometheusPushgateway() != nil {
-		grpc_prometheus.EnableClientHandlingTimeHistogram(
-			grpc_prometheus.WithHistogramBuckets(
-				util.DecimalExponentialBuckets(-3, 6, 2),
+		clientMetrics := grpc_prometheus.NewClientMetrics(
+			grpc_prometheus.WithClientHandlingTimeHistogram(
+				grpc_prometheus.WithHistogramBuckets(util.DecimalExponentialBuckets(-3, 6, 2)),
 			),
 		)
-		grpcUnaryInterceptors = append(grpcUnaryInterceptors, grpc_prometheus.UnaryClientInterceptor)
-		grpcStreamInterceptors = append(grpcStreamInterceptors, grpc_prometheus.StreamClientInterceptor)
+		prometheus.MustRegister(clientMetrics)
+		grpcUnaryInterceptors = append(grpcUnaryInterceptors, clientMetrics.UnaryClientInterceptor())
+		grpcStreamInterceptors = append(grpcStreamInterceptors, clientMetrics.StreamClientInterceptor())
 	}
 
 	// Perform tracing using OpenTelemetry.
