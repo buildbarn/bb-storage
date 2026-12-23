@@ -20,13 +20,8 @@ message ClientConfiguration {
   // or `client_key_pair.files.private_key_path`.
   reserved 3;
 
-  // List of supported cipher suites for TLS versions up to TLS 1.2. If
-  // empty, a default list of cipher suites is used. Note that TLS 1.3
-  // cipher suites are not configurable.
-  //
-  // Valid cipher suite names may be found here:
-  // https://golang.org/pkg/crypto/tls/#pkg-constants
-  repeated string cipher_suites = 4;
+  // Was `cipher_suites`, which only applied to TLS 1.2 and lower.
+  reserved 4;
 
   // The value of the Server Name Indication (SNI) extension sent by the
   // client to the server. This value is also used when validating the
@@ -53,13 +48,8 @@ message ServerConfiguration {
   // or `server_key_pair.files.private_key_path`.
   reserved 2;
 
-  // List of supported cipher suites for TLS versions up to TLS 1.2. If
-  // empty, a default list of cipher suites is used. Note that TLS 1.3
-  // cipher suites are not configurable.
-  //
-  // Valid cipher suite names may be found here:
-  // https://golang.org/pkg/crypto/tls/#pkg-constants
-  repeated string cipher_suites = 3;
+  // Was `cipher_suites`, which only applied to TLS 1.2 and lower.
+  reserved 3;
 
   // x509 Key-Pair to use for server TLS.
   X509KeyPair server_key_pair = 4;

@@ -123,13 +123,13 @@ func TestTLSConfigFromClientConfiguration(t *testing.T) {
 
 	t.Run("Default", func(t *testing.T) {
 		// The default configuration should enforce the use of
-		// TLS 1.2 or higher.
+		// TLS 1.3 or higher.
 		tlsConfig, err := util.NewTLSConfigFromClientConfiguration(
 			&configuration.ClientConfiguration{},
 		)
 		require.NoError(t, err)
 		require.Equal(t, &tls.Config{
-			MinVersion: tls.VersionTLS12,
+			MinVersion: tls.VersionTLS13,
 		}, tlsConfig)
 	})
 
@@ -228,41 +228,6 @@ func TestTLSConfigFromClientConfiguration(t *testing.T) {
 		testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Invalid server certificate authorities"), err)
 	})
 
-	t.Run("CustomCipherSuites", func(t *testing.T) {
-		// Custom cipher suites should be respected.
-		tlsConfig, err := util.NewTLSConfigFromClientConfiguration(
-			&configuration.ClientConfiguration{
-				CipherSuites: []string{
-					"TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384",
-					"TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
-					"TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
-					"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
-				},
-			},
-		)
-		require.NoError(t, err)
-		require.Equal(t, &tls.Config{
-			MinVersion: tls.VersionTLS12,
-			CipherSuites: []uint16{
-				tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
-				tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
-				tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
-				tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
-			},
-		}, tlsConfig)
-	})
-
-	t.Run("InvalidCipherSuite", func(t *testing.T) {
-		_, err := util.NewTLSConfigFromClientConfiguration(
-			&configuration.ClientConfiguration{
-				CipherSuites: []string{
-					"TLS_ECDHE_ECDSA_WITH_AES_257_GCM_SHA385",
-				},
-			},
-		)
-		testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Unsupported cipher suite: \"TLS_ECDHE_ECDSA_WITH_AES_257_GCM_SHA385\""), err)
-	})
-
 	t.Run("ServerName", func(t *testing.T) {
 		tlsConfig, err := util.NewTLSConfigFromClientConfiguration(
 			&configuration.ClientConfiguration{
@@ -271,7 +236,7 @@ func TestTLSConfigFromClientConfiguration(t *testing.T) {
 		)
 		require.NoError(t, err)
 		require.Equal(t, &tls.Config{
-			MinVersion: tls.VersionTLS12,
+			MinVersion: tls.VersionTLS13,
 			ServerName: "example.com",
 		}, tlsConfig)
 	})
@@ -296,7 +261,7 @@ func TestTLSConfigFromServerConfiguration(t *testing.T) {
 
 	t.Run("DefaultCertInline", func(t *testing.T) {
 		// The default configuration should enforce the use of
-		// TLS 1.2 or higher.
+		// TLS 1.3 or higher.
 		tlsConfig, err := util.NewTLSConfigFromServerConfiguration(
 			&configuration.ServerConfiguration{
 				ServerKeyPair: &configuration.X509KeyPair{
@@ -316,14 +281,14 @@ func TestTLSConfigFromServerConfiguration(t *testing.T) {
 		require.Len(t, cert.Certificate, 1)
 		tlsConfig.GetCertificate = nil
 		require.Equal(t, &tls.Config{
-			MinVersion: tls.VersionTLS12,
+			MinVersion: tls.VersionTLS13,
 			ClientAuth: tls.RequestClientCert,
 		}, tlsConfig)
 	})
 
 	t.Run("DefaultCertFiles", func(t *testing.T) {
 		// The default configuration should enforce the use of
-		// TLS 1.2 or higher.
+		// TLS 1.3 or higher.
 		tlsConfig, err := util.NewTLSConfigFromServerConfiguration(
 			&configuration.ServerConfiguration{
 				ServerKeyPair: &configuration.X509KeyPair{
@@ -344,7 +309,7 @@ func TestTLSConfigFromServerConfiguration(t *testing.T) {
 		require.Len(t, cert.Certificate, 1)
 		tlsConfig.GetCertificate = nil
 		require.Equal(t, &tls.Config{
-			MinVersion: tls.VersionTLS12,
+			MinVersion: tls.VersionTLS13,
 			ClientAuth: tls.RequestClientCert,
 		}, tlsConfig)
 	})
@@ -400,62 +365,5 @@ func TestTLSConfigFromServerConfiguration(t *testing.T) {
 			/* requestClientCertificate = */ false,
 		)
 		testutil.RequirePrefixedStatus(t, status.Error(codes.InvalidArgument, "Failed to configure server TLS: Failed to initialize certificate: Failed to read certificate file: open /missing-cert.pem: "), err)
-	})
-
-	t.Run("CustomCipherSuites", func(t *testing.T) {
-		// Custom cipher suites should be respected.
-		tlsConfig, err := util.NewTLSConfigFromServerConfiguration(
-			&configuration.ServerConfiguration{
-				ServerKeyPair: &configuration.X509KeyPair{
-					KeyPair: &configuration.X509KeyPair_Inline_{
-						Inline: &configuration.X509KeyPair_Inline{
-							Certificate: exampleCertificate,
-							PrivateKey:  examplePrivateKey,
-						},
-					},
-				},
-				CipherSuites: []string{
-					"TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384",
-					"TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
-					"TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
-					"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
-				},
-			},
-			/* requestClientCertificate = */ false,
-		)
-		require.NoError(t, err)
-		cert, err := tlsConfig.GetCertificate(nil)
-		require.NoError(t, err)
-		require.Len(t, cert.Certificate, 1)
-		tlsConfig.GetCertificate = nil
-		require.Equal(t, &tls.Config{
-			MinVersion: tls.VersionTLS12,
-			CipherSuites: []uint16{
-				tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
-				tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
-				tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
-				tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
-			},
-		}, tlsConfig)
-	})
-
-	t.Run("InvalidCipherSuite", func(t *testing.T) {
-		_, err := util.NewTLSConfigFromServerConfiguration(
-			&configuration.ServerConfiguration{
-				ServerKeyPair: &configuration.X509KeyPair{
-					KeyPair: &configuration.X509KeyPair_Inline_{
-						Inline: &configuration.X509KeyPair_Inline{
-							Certificate: exampleCertificate,
-							PrivateKey:  examplePrivateKey,
-						},
-					},
-				},
-				CipherSuites: []string{
-					"TLS_ECDHE_ECDSA_WITH_AES_257_GCM_SHA385",
-				},
-			},
-			/* requestClientCertificate = */ false,
-		)
-		testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Unsupported cipher suite: \"TLS_ECDHE_ECDSA_WITH_AES_257_GCM_SHA385\""), err)
 	})
 }
