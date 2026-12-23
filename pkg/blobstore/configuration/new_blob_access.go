@@ -155,6 +155,9 @@ func (nc *simpleNestedBlobAccessCreator[T]) newNestedBlobAccessBare(configuratio
 			DigestKeyFormat: backendA.DigestKeyFormat.Combine(backendB.DigestKeyFormat),
 		}, "mirrored", nil
 	case *pb.BlobAccessConfiguration_Local:
+		if backend.Local.MaximumConcurrentPuts < 0 {
+			return BlobAccessInfo[T]{}, "", status.Error(codes.InvalidArgument, "Maximum concurrent Put operations must not be negative")
+		}
 		digestKeyFormat := digest.KeyWithInstance
 		if !backend.Local.HierarchicalInstanceNames {
 			digestKeyFormat = creator.GetBaseDigestKeyFormat()
@@ -391,6 +394,10 @@ func (nc *simpleNestedBlobAccessCreator[T]) newNestedBlobAccessBare(configuratio
 				capabilitiesProvider,
 				creator.GetBinaryCoder(),
 			)
+		}
+		localBlobAccess, err = blobstore.NewPutConcurrencyLimitingBlobAccess(localBlobAccess, backend.Local.MaximumConcurrentPuts, storageTypeName)
+		if err != nil {
+			return BlobAccessInfo[T]{}, "", err
 		}
 		return BlobAccessInfo[T]{
 			BlobAccess:      localBlobAccess,
