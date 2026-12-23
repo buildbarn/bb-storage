@@ -355,6 +355,49 @@ message MirroredBlobAccessConfiguration {
   // the secondary backend to the primary backend in case of
   // inconsistencies.
   BlobReplicatorConfiguration replicator_b_to_a = 4;
+
+  message ReadBalancingStrategy {
+    message LatencyBased {
+      // The amount of time it takes to move all Get() and
+      // GetCapabilities() requests from one backend to the other, while
+      // the other backend is consistently faster. Lower values react
+      // to changes in latency more quickly, at the cost of being more
+      // sensitive to noise. Recommended value: 60s.
+      google.protobuf.Duration adaptation_period = 1;
+    }
+
+    oneof kind {
+      // Alternate between both backends, starting with backend A.
+      google.protobuf.Empty round_robin = 1;
+
+      // Prefer the backend that responds to FindMissing() more
+      // quickly. Every call to FindMissing() is sent to both backends
+      // with the same set of digests, which yields a pair of latency
+      // samples. After each successful pair, the probability of sending
+      // requests to the backend that responded first is increased,
+      // proportionally to the time elapsed since the previous pair.
+      //
+      // When one backend is closer to a client than the other (e.g., in
+      // the same availability zone), this causes the client to read
+      // from the closer backend, without requiring any knowledge of
+      // the topology. If the closer backend gets overloaded and becomes
+      // slower than the one farther away, requests are gradually moved
+      // to the backend farther away, until the median latencies of both
+      // backends are equal.
+      //
+      // Clients that do not call FindMissing() (e.g., ones that only
+      // access the Action Cache) send requests to both backends with
+      // equal probability.
+      LatencyBased latency_based = 2;
+    }
+  }
+
+  // The strategy for choosing which backend serves Get() and
+  // GetCapabilities() requests. Put() and FindMissing() are unaffected:
+  // they are always sent to both backends, and FindMissing() continues
+  // to replicate objects in both directions. If unset, round_robin is
+  // used.
+  ReadBalancingStrategy read_balancing_strategy = 5;
 }
 
 // LocalBlobAccess stores all data onto disk inside blocks. A block can

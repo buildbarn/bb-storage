@@ -2,13 +2,20 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "mirrored",
-    srcs = ["mirrored_blob_access.go"],
+    srcs = [
+        "latency_based_read_balancer.go",
+        "mirrored_blob_access.go",
+        "read_balancer.go",
+        "round_robin_read_balancer.go",
+    ],
     importpath = "github.com/buildbarn/bb-storage/pkg/blobstore/mirrored",
     visibility = ["//visibility:public"],
     deps = [
         "//pkg/blobstore",
         "//pkg/blobstore/replication",
+        "//pkg/clock",
         "//pkg/digest",
+        "//pkg/random",
         "//pkg/util",
         "@bazel_remote_apis//build/bazel/remote/execution/v2:remote_execution_go_proto",
         "@com_github_prometheus_client_golang//prometheus",
@@ -20,11 +27,16 @@ go_library(
 
 go_test(
     name = "mirrored_test",
-    srcs = ["mirrored_blob_access_test.go"],
+    srcs = [
+        "latency_based_read_balancer_test.go",
+        "mirrored_blob_access_test.go",
+        "round_robin_read_balancer_test.go",
+    ],
     deps = [
         ":mirrored",
         "//internal/mock",
         "//pkg/blobstore/chunk",
+        "//pkg/clock",
         "//pkg/digest",
         "//pkg/testutil",
         "@bazel_remote_apis//build/bazel/remote/execution/v2:remote_execution_go_proto",

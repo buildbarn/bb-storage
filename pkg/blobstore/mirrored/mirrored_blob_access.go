@@ -3,11 +3,12 @@ package mirrored
 import (
 	"context"
 	"sync"
-	"sync/atomic"
+	"time"
 
 	remoteexecution "github.com/bazelbuild/remote-apis/build/bazel/remote/execution/v2"
 	"github.com/buildbarn/bb-storage/pkg/blobstore"
 	"github.com/buildbarn/bb-storage/pkg/blobstore/replication"
+	"github.com/buildbarn/bb-storage/pkg/clock"
 	"github.com/buildbarn/bb-storage/pkg/digest"
 	"github.com/buildbarn/bb-storage/pkg/util"
 	"github.com/prometheus/client_golang/prometheus"
@@ -33,6 +34,29 @@ var (
 	)
 	mirroredBlobAccessFindMissingSynchronizationsFromAToB = mirroredBlobAccessFindMissingSynchronizations.WithLabelValues("FromAToB")
 	mirroredBlobAccessFindMissingSynchronizationsFromBToA = mirroredBlobAccessFindMissingSynchronizations.WithLabelValues("FromBToA")
+
+	mirroredBlobAccessFindMissingDurationSeconds = prometheus.NewHistogramVec(
+		prometheus.HistogramOpts{
+			Namespace: "buildbarn",
+			Subsystem: "blobstore",
+			Name:      "mirrored_blob_access_find_missing_duration_seconds",
+			Help:      "Amount of time spent per successful FindMissing() call on each backend, in seconds",
+			Buckets:   util.DecimalExponentialBuckets(-4, 5, 5),
+		},
+		[]string{"backend"},
+	)
+	mirroredBlobAccessFindMissingDurationSecondsBackendA = mirroredBlobAccessFindMissingDurationSeconds.WithLabelValues("BackendA")
+	mirroredBlobAccessFindMissingDurationSecondsBackendB = mirroredBlobAccessFindMissingDurationSeconds.WithLabelValues("BackendB")
+
+	mirroredBlobAccessGetOperationsTotal = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: "buildbarn",
+			Subsystem: "blobstore",
+			Name:      "mirrored_blob_access_get_operations_total",
+			Help:      "Number of Get() operations sent to each backend by the read balancer",
+		},
+		[]string{"storage_type", "backend"},
+	)
 )
 
 type mirroredBlobAccess[T any] struct {
@@ -40,7 +64,11 @@ type mirroredBlobAccess[T any] struct {
 	backendB       blobstore.BlobAccess[T]
 	replicatorAToB replication.BlobReplicator[T]
 	replicatorBToA replication.BlobReplicator[T]
-	round          atomic.Uint32
+	readBalancer   ReadBalancer
+	clock          clock.Clock
+
+	getOperationsBackendA prometheus.Counter
+	getOperationsBackendB prometheus.Counter
 }
 
 // NewMirroredBlobAccess creates a BlobAccess that applies operations to
@@ -48,9 +76,11 @@ type mirroredBlobAccess[T any] struct {
 // inconsistencies between the two storage backends are detected (i.e.,
 // a blob is only present in one of the backends), the blob is
 // replicated.
-func NewMirroredBlobAccess[T any](backendA, backendB blobstore.BlobAccess[T], replicatorAToB, replicatorBToA replication.BlobReplicator[T]) blobstore.BlobAccess[T] {
+func NewMirroredBlobAccess[T any](backendA, backendB blobstore.BlobAccess[T], replicatorAToB, replicatorBToA replication.BlobReplicator[T], readBalancer ReadBalancer, clock clock.Clock, storageTypeName string) blobstore.BlobAccess[T] {
 	mirroredBlobAccessPrometheusMetrics.Do(func() {
 		prometheus.MustRegister(mirroredBlobAccessFindMissingSynchronizations)
+		prometheus.MustRegister(mirroredBlobAccessFindMissingDurationSeconds)
+		prometheus.MustRegister(mirroredBlobAccessGetOperationsTotal)
 	})
 
 	return &mirroredBlobAccess[T]{
@@ -58,19 +88,25 @@ func NewMirroredBlobAccess[T any](backendA, backendB blobstore.BlobAccess[T], re
 		backendB:       backendB,
 		replicatorAToB: replicatorAToB,
 		replicatorBToA: replicatorBToA,
+		readBalancer:   readBalancer,
+		clock:          clock,
+
+		getOperationsBackendA: mirroredBlobAccessGetOperationsTotal.WithLabelValues(storageTypeName, "BackendA"),
+		getOperationsBackendB: mirroredBlobAccessGetOperationsTotal.WithLabelValues(storageTypeName, "BackendB"),
 	}
 }
 
-func (ba *mirroredBlobAccess[T]) backendAndReplicator() (blobstore.BlobAccess[T], replication.BlobReplicator[T], string, string) {
-	// Alternate requests between storage backends.
-	if ba.round.Add(1)%2 == 1 {
+func (ba *mirroredBlobAccess[T]) backendAndReplicator(ctx context.Context) (blobstore.BlobAccess[T], replication.BlobReplicator[T], string, string) {
+	if ba.readBalancer.ChooseBackend(ctx) == BackendA {
+		ba.getOperationsBackendA.Inc()
 		return ba.backendA, ba.replicatorBToA, "Backend A", "Backend B"
 	}
+	ba.getOperationsBackendB.Inc()
 	return ba.backendB, ba.replicatorAToB, "Backend B", "Backend A"
 }
 
 func (ba *mirroredBlobAccess[T]) Get(ctx context.Context, digest digest.Digest) (T, error) {
-	backend, replicator, name, otherName := ba.backendAndReplicator()
+	backend, replicator, name, otherName := ba.backendAndReplicator(ctx)
 	var zero T
 	ret, err := backend.Get(ctx, digest)
 	if err == nil {
@@ -109,9 +145,12 @@ func (ba *mirroredBlobAccess[T]) FindMissing(ctx context.Context, digests digest
 	// Call FindMissing() on both backends.
 	findMissingGroup, findMissingCtx := errgroup.WithContext(ctx)
 	var resultsA, resultsB digest.Set
+	var durationA, durationB time.Duration
+	start := ba.clock.Now()
 	findMissingGroup.Go(func() error {
 		var err error
 		resultsA, err = ba.backendA.FindMissing(findMissingCtx, digests)
+		durationA = ba.clock.Now().Sub(start)
 		if err != nil {
 			return util.StatusWrap(err, "Backend A")
 		}
@@ -120,6 +159,7 @@ func (ba *mirroredBlobAccess[T]) FindMissing(ctx context.Context, digests digest
 	findMissingGroup.Go(func() error {
 		var err error
 		resultsB, err = ba.backendB.FindMissing(findMissingCtx, digests)
+		durationB = ba.clock.Now().Sub(start)
 		if err != nil {
 			return util.StatusWrap(err, "Backend B")
 		}
@@ -128,6 +168,9 @@ func (ba *mirroredBlobAccess[T]) FindMissing(ctx context.Context, digests digest
 	if err := findMissingGroup.Wait(); err != nil {
 		return digest.EmptySet, err
 	}
+	mirroredBlobAccessFindMissingDurationSecondsBackendA.Observe(durationA.Seconds())
+	mirroredBlobAccessFindMissingDurationSecondsBackendB.Observe(durationB.Seconds())
+	ba.readBalancer.ObserveFindMissing(durationA, durationB)
 
 	// Determine inconsistencies between both backends.
 	missingFromA, missingFromBoth, missingFromB := digest.GetDifferenceAndIntersection(resultsA, resultsB)
@@ -182,10 +225,9 @@ func (ba *mirroredBlobAccess[T]) Prefetch(ctx context.Context, digests digest.Se
 }
 
 func (ba *mirroredBlobAccess[T]) GetCapabilities(ctx context.Context, instanceName digest.InstanceName) (*remoteexecution.ServerCapabilities, error) {
-	// Alternate requests between storage backends.
 	var backend blobstore.BlobAccess[T]
 	var backendName string
-	if ba.round.Add(1)%2 == 1 {
+	if ba.readBalancer.ChooseBackend(ctx) == BackendA {
 		backend = ba.backendA
 		backendName = "Backend A"
 	} else {
