@@ -353,6 +353,13 @@ func (nc *simpleNestedBlobAccessCreator[T]) newNestedBlobAccessBare(configuratio
 		capabilitiesProvider := creator.GetDefaultCapabilitiesProvider()
 		chunkingParameters := backend.Local.GetChunkingParameters()
 		if chunkingParameters != nil {
+			if storageTypeName == "cs" {
+				capabilitiesProvider = capabilities.NewStaticProvider(&remoteexecution.ServerCapabilities{
+					CacheCapabilities: &remoteexecution.CacheCapabilities{
+						DigestFunctions: digest.SupportedDigestFunctions,
+					},
+				})
+			}
 			if chunkingParameters.MinChunkSizeBytes < 64 {
 				return BlobAccessInfo[T]{}, "", status.Errorf(codes.InvalidArgument, "Chunking parameters must have a minimum chunk size of at least 64 bytes, got %d", chunkingParameters.MinChunkSizeBytes)
 			}

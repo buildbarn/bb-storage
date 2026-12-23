@@ -29,12 +29,11 @@ import (
 	"cloud.google.com/go/storage"
 )
 
-var csCapabilitiesProvider = capabilities.NewStaticProvider(&remoteexecution.ServerCapabilities{
-	CacheCapabilities: &remoteexecution.CacheCapabilities{
-		DigestFunctions: digest.SupportedDigestFunctions,
-		// MaxBatchTotalSize: Not used by Bazel yet.
-	},
-})
+type unconfiguredCSCapabilitiesProvider struct{}
+
+func (unconfiguredCSCapabilitiesProvider) GetCapabilities(ctx context.Context, instanceName digest.InstanceName) (*remoteexecution.ServerCapabilities, error) {
+	return nil, status.Error(codes.Internal, "Chunk Storage backend was asked to serve capabilities but does not specify RepMaxCDC parameters")
+}
 
 type csBlobAccessCreator struct {
 	csBlobReplicatorCreator
@@ -59,7 +58,9 @@ func (csBlobAccessCreator) GetBaseDigestKeyFormat() digest.KeyFormat {
 }
 
 func (csBlobAccessCreator) GetDefaultCapabilitiesProvider() capabilities.Provider {
-	return csCapabilitiesProvider
+	// A backend used only as e.g. a read cache doesn't need chunking
+	// parameters. Only report an error if queried for capabilities.
+	return unconfiguredCSCapabilitiesProvider{}
 }
 
 func (csBlobAccessCreator) GetBinaryCoder() coder.Coder[*chunk.Chunk, []byte] {
