@@ -14,6 +14,9 @@ import (
 //
 // If trailing slashes are not meaningful, ComponentPath should be used
 // instead.
+//
+// Instances can be created by calling ComponentPath.ToForwardPath(), or
+// by using Join() to parse a path.
 type ForwardPath struct {
 	// Set to nil if the path is empty, so that instances can be
 	// compared using reflect.DeepEqual().
@@ -28,14 +31,6 @@ var (
 	_ Parser   = ForwardPath{}
 	_ Stringer = ForwardPath{}
 )
-
-// NewForwardPath creates a ForwardPath that consists of the provided
-// pathname components, without a trailing slash.
-func NewForwardPath(components ...Component) ForwardPath {
-	return ForwardPath{
-		components: append(ComponentPath(nil), components...),
-	}
-}
 
 // ToComponentPath returns the pathname components of the path,
 // discarding any trailing slash. The elements of the resulting path
