@@ -47,6 +47,16 @@ var (
 	)
 	mirroredBlobAccessFindMissingDurationSecondsBackendA = mirroredBlobAccessFindMissingDurationSeconds.WithLabelValues("BackendA")
 	mirroredBlobAccessFindMissingDurationSecondsBackendB = mirroredBlobAccessFindMissingDurationSeconds.WithLabelValues("BackendB")
+
+	mirroredBlobAccessGetOperationsTotal = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: "buildbarn",
+			Subsystem: "blobstore",
+			Name:      "mirrored_blob_access_get_operations_total",
+			Help:      "Number of Get() operations sent to each backend by the read balancer",
+		},
+		[]string{"storage_type", "backend"},
+	)
 )
 
 type mirroredBlobAccess[T any] struct {
@@ -56,6 +66,9 @@ type mirroredBlobAccess[T any] struct {
 	replicatorBToA replication.BlobReplicator[T]
 	readBalancer   ReadBalancer
 	clock          clock.Clock
+
+	getOperationsBackendA prometheus.Counter
+	getOperationsBackendB prometheus.Counter
 }
 
 // NewMirroredBlobAccess creates a BlobAccess that applies operations to
@@ -63,10 +76,11 @@ type mirroredBlobAccess[T any] struct {
 // inconsistencies between the two storage backends are detected (i.e.,
 // a blob is only present in one of the backends), the blob is
 // replicated.
-func NewMirroredBlobAccess[T any](backendA, backendB blobstore.BlobAccess[T], replicatorAToB, replicatorBToA replication.BlobReplicator[T], readBalancer ReadBalancer, clock clock.Clock) blobstore.BlobAccess[T] {
+func NewMirroredBlobAccess[T any](backendA, backendB blobstore.BlobAccess[T], replicatorAToB, replicatorBToA replication.BlobReplicator[T], readBalancer ReadBalancer, clock clock.Clock, storageTypeName string) blobstore.BlobAccess[T] {
 	mirroredBlobAccessPrometheusMetrics.Do(func() {
 		prometheus.MustRegister(mirroredBlobAccessFindMissingSynchronizations)
 		prometheus.MustRegister(mirroredBlobAccessFindMissingDurationSeconds)
+		prometheus.MustRegister(mirroredBlobAccessGetOperationsTotal)
 	})
 
 	return &mirroredBlobAccess[T]{
@@ -76,13 +90,18 @@ func NewMirroredBlobAccess[T any](backendA, backendB blobstore.BlobAccess[T], re
 		replicatorBToA: replicatorBToA,
 		readBalancer:   readBalancer,
 		clock:          clock,
+
+		getOperationsBackendA: mirroredBlobAccessGetOperationsTotal.WithLabelValues(storageTypeName, "BackendA"),
+		getOperationsBackendB: mirroredBlobAccessGetOperationsTotal.WithLabelValues(storageTypeName, "BackendB"),
 	}
 }
 
 func (ba *mirroredBlobAccess[T]) backendAndReplicator(ctx context.Context) (blobstore.BlobAccess[T], replication.BlobReplicator[T], string, string) {
 	if ba.readBalancer.ChooseBackend(ctx) == BackendA {
+		ba.getOperationsBackendA.Inc()
 		return ba.backendA, ba.replicatorBToA, "Backend A", "Backend B"
 	}
+	ba.getOperationsBackendB.Inc()
 	return ba.backendB, ba.replicatorAToB, "Backend B", "Backend A"
 }
 

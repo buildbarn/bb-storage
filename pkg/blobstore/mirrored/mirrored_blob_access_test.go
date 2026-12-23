@@ -38,7 +38,7 @@ func TestMirroredBlobAccessGet(t *testing.T) {
 			backendA.EXPECT().Get(ctx, blobDigest).Return(chunk.NewChunk([]byte("Hello world")), nil),
 		)
 
-		blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, mirrored.NewRoundRobinReadBalancer(), clock.SystemClock)
+		blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, mirrored.NewRoundRobinReadBalancer(), clock.SystemClock, "cs")
 		for i := 0; i < 3; i++ {
 			chunk, err := blobAccess.Get(ctx, blobDigest)
 			require.NoError(t, err)
@@ -56,7 +56,7 @@ func TestMirroredBlobAccessGet(t *testing.T) {
 			replicatorBToA.EXPECT().ReplicateSingle(ctx, blobDigest).Return(nil, status.Error(codes.NotFound, "Blob not found")),
 		)
 
-		blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, mirrored.NewRoundRobinReadBalancer(), clock.SystemClock)
+		blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, mirrored.NewRoundRobinReadBalancer(), clock.SystemClock, "cs")
 		_, err := blobAccess.Get(ctx, blobDigest)
 		testutil.RequireEqualStatus(t, status.Error(codes.NotFound, "Blob not found"), err)
 	})
@@ -69,7 +69,7 @@ func TestMirroredBlobAccessGet(t *testing.T) {
 			replicatorBToA.EXPECT().ReplicateSingle(ctx, blobDigest).Return(chunk.NewChunk([]byte("Hello world")), nil),
 		)
 
-		blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, mirrored.NewRoundRobinReadBalancer(), clock.SystemClock)
+		blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, mirrored.NewRoundRobinReadBalancer(), clock.SystemClock, "cs")
 		chunk, err := blobAccess.Get(ctx, blobDigest)
 		require.NoError(t, err)
 		data := chunk.GetBytes()
@@ -81,7 +81,7 @@ func TestMirroredBlobAccessGet(t *testing.T) {
 
 		// In case of fatal errors, the name of the backend
 		// should be prepended.
-		blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, mirrored.NewRoundRobinReadBalancer(), clock.SystemClock)
+		blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, mirrored.NewRoundRobinReadBalancer(), clock.SystemClock, "cs")
 		_, err := blobAccess.Get(ctx, blobDigest)
 		testutil.RequireEqualStatus(t, status.Error(codes.Internal, "Backend A: Server on fire"), err)
 	})
@@ -90,7 +90,7 @@ func TestMirroredBlobAccessGet(t *testing.T) {
 		backendA.EXPECT().Get(ctx, blobDigest).Return(nil, status.Error(codes.NotFound, "Blob not found"))
 		replicatorBToA.EXPECT().ReplicateSingle(ctx, blobDigest).Return(nil, status.Error(codes.Internal, "Server on fire"))
 
-		blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, mirrored.NewRoundRobinReadBalancer(), clock.SystemClock)
+		blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, mirrored.NewRoundRobinReadBalancer(), clock.SystemClock, "cs")
 		_, err := blobAccess.Get(ctx, blobDigest)
 		testutil.RequireEqualStatus(t, status.Error(codes.Internal, "Backend B: Server on fire"), err) // Note: Adjust this prefix if your mirrored BlobAccess adds a different string!
 	})
@@ -104,7 +104,7 @@ func TestMirroredBlobAccessGet(t *testing.T) {
 			replicatorAToB.EXPECT().ReplicateSingle(ctx, blobDigest).Return(chunk.NewChunk([]byte("Hello world")), nil),
 		)
 
-		blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, readBalancer, clock.SystemClock)
+		blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, readBalancer, clock.SystemClock, "cs")
 		for i := 0; i < 2; i++ {
 			chunk, err := blobAccess.Get(ctx, blobDigest)
 			require.NoError(t, err)
@@ -121,7 +121,7 @@ func TestMirroredBlobAccessPut(t *testing.T) {
 	replicatorAToB := mock.NewMockBlobReplicator[*chunk.Chunk](ctrl)
 	replicatorBToA := mock.NewMockBlobReplicator[*chunk.Chunk](ctrl)
 	blobDigest := digest.MustNewDigest("default", remoteexecution.DigestFunction_SHA256, "64ec88ca00b268e5ba1a35678a1b5316d212f4f366b2477232534a8aeca37f3c", 11)
-	blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, mirrored.NewRoundRobinReadBalancer(), clock.SystemClock)
+	blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, mirrored.NewRoundRobinReadBalancer(), clock.SystemClock, "cs")
 
 	t.Run("Success", func(t *testing.T) {
 		backendA.EXPECT().Put(gomock.Any(), blobDigest, gomock.Any()).DoAndReturn(
@@ -182,7 +182,7 @@ func TestMirroredBlobAccessFindMissing(t *testing.T) {
 	missingFromA := digest.NewSetBuilder(0).Add(digestNone).Add(digestB).Build()
 	missingFromB := digest.NewSetBuilder(0).Add(digestNone).Add(digestA).Build()
 	readBalancer := mock.NewMockReadBalancer(ctrl)
-	blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, readBalancer, clock.SystemClock)
+	blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, readBalancer, clock.SystemClock, "cs")
 
 	t.Run("Success", func(t *testing.T) {
 		// Listings of both backends should be requested.
@@ -221,7 +221,7 @@ func TestMirroredBlobAccessFindMissing(t *testing.T) {
 	t.Run("ObserveFindMissing", func(t *testing.T) {
 		clock := mock.NewMockClock(ctrl)
 		readBalancer := mock.NewMockReadBalancer(ctrl)
-		blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, readBalancer, clock)
+		blobAccess := mirrored.NewMirroredBlobAccess(backendA, backendB, replicatorAToB, replicatorBToA, readBalancer, clock, "cs")
 
 		backendBDone := make(chan struct{})
 		gomock.InOrder(
