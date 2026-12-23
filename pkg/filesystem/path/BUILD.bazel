@@ -6,6 +6,7 @@ go_library(
         "absolute_scope_walker.go",
         "builder.go",
         "component.go",
+        "component_path.go",
         "component_walker.go",
         "components_list.go",
         "force_relative_parser.go",
@@ -42,6 +43,7 @@ go_test(
     srcs = [
         "absolute_scope_walker_test.go",
         "builder_test.go",
+        "component_path_test.go",
         "component_test.go",
         "force_relative_parser_test.go",
         "forward_path_test.go",

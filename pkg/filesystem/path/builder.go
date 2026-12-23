@@ -256,13 +256,13 @@ func (b *Builder) StripTrailingSlash() *Builder {
 // are reversible, meaning that they are directories and not symbolic
 // links. ".." components contained in the path are never part of the
 // common prefix.
-func (b *Builder) RelativeToReversible(base ForwardPath) *Builder {
+func (b *Builder) RelativeToReversible(base ComponentPath) *Builder {
 	matchingCount := 0
-	for matchingCount < len(b.components) && matchingCount < len(base.components) && b.components[matchingCount] == base.components[matchingCount].String() {
+	for matchingCount < len(b.components) && matchingCount < len(base) && b.components[matchingCount] == base[matchingCount].String() {
 		matchingCount++
 	}
 
-	up := len(base.components) - matchingCount
+	up := len(base) - matchingCount
 	components := make([]string, 0, up+len(b.components)-matchingCount)
 	for i := 0; i < up; i++ {
 		components = append(components, "..")

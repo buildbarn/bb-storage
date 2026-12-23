@@ -615,7 +615,7 @@ func TestBuilderRelativeToReversible(t *testing.T) {
 			require.Equal(
 				t,
 				testCase.expected,
-				b.RelativeToReversible(mustParseForwardPath(testCase.base)).GetUNIXString(),
+				b.RelativeToReversible(mustParseForwardPath(testCase.base).ToComponentPath()).GetUNIXString(),
 				testCase,
 			)
 		}
@@ -634,7 +634,7 @@ func TestBuilderRelativeToReversible(t *testing.T) {
 			require.Equal(
 				t,
 				testCase.expected,
-				mustGetWindowsString(b.RelativeToReversible(mustParseForwardPath(testCase.base))),
+				mustGetWindowsString(b.RelativeToReversible(mustParseForwardPath(testCase.base).ToComponentPath())),
 				testCase,
 			)
 		}
@@ -646,7 +646,7 @@ func TestBuilderRelativeToReversible(t *testing.T) {
 		// were added should not be.
 		b1, scopeWalker := path.EmptyBuilder.Join(path.NewRelativeScopeWalker(path.ReversibleVoidComponentWalker))
 		require.NoError(t, path.Resolve(path.UNIXFormat.NewParser("a/b/c/"), scopeWalker))
-		b2, scopeWalker := b1.RelativeToReversible(mustParseForwardPath("a/x")).Join(path.VoidScopeWalker)
+		b2, scopeWalker := b1.RelativeToReversible(newTestComponentPath("a", "x")).Join(path.VoidScopeWalker)
 		require.NoError(t, path.Resolve(path.UNIXFormat.NewParser("../../.."), scopeWalker))
 		require.Equal(t, "../..", b2.GetUNIXString())
 	})
@@ -683,7 +683,7 @@ func TestBuilderRelativeToReversible(t *testing.T) {
 			require.NoError(t, path.Resolve(*dWithTrailingSlash, scopeWalker))
 			b2, scopeWalker := b1.Join(path.VoidScopeWalker)
 			require.NoError(t, path.Resolve(path.UNIXFormat.NewParser(testCase.target), scopeWalker))
-			require.Equal(t, testCase.expected, b2.RelativeToReversible(d).GetUNIXString(), testCase)
+			require.Equal(t, testCase.expected, b2.RelativeToReversible(d.ToComponentPath()).GetUNIXString(), testCase)
 		}
 	})
 }
