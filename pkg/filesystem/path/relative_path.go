@@ -85,7 +85,7 @@ func (p RelativePath) GetWindowsString(format WindowsPathFormat) (string, error)
 	if p.up == 0 && len(p.down.components) == 0 {
 		return ".", nil
 	}
-	if err := p.down.validateWindowsComponents(); err != nil {
+	if err := p.down.components.validateWindowsComponents(); err != nil {
 		return "", err
 	}
 	var sb strings.Builder

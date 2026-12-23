@@ -84,19 +84,19 @@ func TestForwardPath(t *testing.T) {
 	t.Run("RelativeToReversible", func(t *testing.T) {
 		for _, testCase := range []struct {
 			target   path.ForwardPath
-			base     path.ForwardPath
+			base     path.ComponentPath
 			expected string
 		}{
-			{path.ForwardPath{}, path.ForwardPath{}, "."},
-			{newTestForwardPath("a", "b"), newTestForwardPath("a", "b"), "."},
-			{mustParseForwardPath("a/b/"), newTestForwardPath("a", "b"), "."},
-			{newTestForwardPath("a", "b", "c"), path.ForwardPath{}, "a/b/c"},
-			{path.ForwardPath{}, newTestForwardPath("a", "b"), "../.."},
-			{mustParseForwardPath("a/b/c/"), newTestForwardPath("a"), "b/c/"},
-			{newTestForwardPath("a", "b", "c"), newTestForwardPath("a"), "b/c"},
-			{newTestForwardPath("a"), newTestForwardPath("a", "b", "c"), "../.."},
-			{newTestForwardPath("a", "x", "y"), newTestForwardPath("a", "b", "c"), "../../x/y"},
-			{newTestForwardPath("external", "b", "file"), newTestForwardPath("external", "a", "dir"), "../../b/file"},
+			{path.ForwardPath{}, nil, "."},
+			{newTestForwardPath("a", "b"), newTestComponentPath("a", "b"), "."},
+			{mustParseForwardPath("a/b/"), newTestComponentPath("a", "b"), "."},
+			{newTestForwardPath("a", "b", "c"), nil, "a/b/c"},
+			{path.ForwardPath{}, newTestComponentPath("a", "b"), "../.."},
+			{mustParseForwardPath("a/b/c/"), newTestComponentPath("a"), "b/c/"},
+			{newTestForwardPath("a", "b", "c"), newTestComponentPath("a"), "b/c"},
+			{newTestForwardPath("a"), newTestComponentPath("a", "b", "c"), "../.."},
+			{newTestForwardPath("a", "x", "y"), newTestComponentPath("a", "b", "c"), "../../x/y"},
+			{newTestForwardPath("external", "b", "file"), newTestComponentPath("external", "a", "dir"), "../../b/file"},
 		} {
 			p := testCase.target.RelativeToReversible(testCase.base)
 			require.Equal(t, testCase.expected, p.GetUNIXString())
@@ -105,27 +105,32 @@ func TestForwardPath(t *testing.T) {
 			// lexically should yield the target again.
 			// Trailing slashes are only preserved if the
 			// resulting path contains any filenames.
-			base := testCase.base.ToList()
-			components := append(base[:len(base)-p.GetUp():len(base)-p.GetUp()], p.GetDown().ToList()...)
-			require.Equal(t, testCase.target.ToList(), path.NewForwardPath(components...).ToList())
 			require.Equal(
 				t,
-				strings.HasSuffix(testCase.target.GetUNIXString(), "/") && len(p.GetDown().ToList()) > 0,
+				testCase.target.ToComponentPath(),
+				append(
+					append(path.ComponentPath(nil), testCase.base[:len(testCase.base)-p.GetUp()]...),
+					p.GetDown().ToComponentPath()...,
+				),
+			)
+			require.Equal(
+				t,
+				strings.HasSuffix(testCase.target.GetUNIXString(), "/") && len(p.GetDown().ToComponentPath()) > 0,
 				strings.HasSuffix(p.GetDown().GetUNIXString(), "/"),
 			)
 		}
 	})
 
 	t.Run("DoesNotAlias", func(t *testing.T) {
-		// Appending to lists returned by ToList() should not
+		// Appending to lists returned by ToComponentPath() should not
 		// modify the original path, even if the underlying
 		// storage has spare capacity.
 		p := newTestForwardPath("a", "b", "c").Append(path.MustNewComponent("d"))
-		l1 := append(p.ToList(), path.MustNewComponent("x"))
-		l2 := append(p.RelativeToReversible(newTestForwardPath("a")).GetDown().ToList(), path.MustNewComponent("y"))
+		l1 := append(p.ToComponentPath(), path.MustNewComponent("x"))
+		l2 := append(p.RelativeToReversible(newTestComponentPath("a")).GetDown().ToComponentPath(), path.MustNewComponent("y"))
 		p.Append(path.MustNewComponent("z"))
-		require.Equal(t, newTestForwardPath("a", "b", "c", "d", "x").ToList(), l1)
-		require.Equal(t, newTestForwardPath("b", "c", "d", "y").ToList(), l2)
+		require.Equal(t, newTestComponentPath("a", "b", "c", "d", "x"), l1)
+		require.Equal(t, newTestComponentPath("b", "c", "d", "y"), l2)
 		require.Equal(t, newTestForwardPath("a", "b", "c", "d"), p)
 	})
 }

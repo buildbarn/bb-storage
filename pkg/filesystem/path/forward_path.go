@@ -3,8 +3,6 @@ package path
 import (
 	"strings"
 
-	"github.com/buildbarn/bb-storage/pkg/util"
-
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -14,14 +12,12 @@ import (
 // or ".." components. It may have a trailing slash, requiring that it
 // resolves to a directory. The zero value corresponds to path ".".
 //
-// Unlike Trace, ForwardPath provides random access to its components,
-// making it suitable for comparing and slicing paths. Trace is better
-// suited for constructing paths incrementally, as appending to it does
-// not modify paths that share the same prefix.
+// If trailing slashes are not meaningful, ComponentPath should be used
+// instead.
 type ForwardPath struct {
 	// Set to nil if the path is empty, so that instances can be
 	// compared using reflect.DeepEqual().
-	components []Component
+	components ComponentPath
 
 	// Only set if components is non-empty, as paths that don't
 	// contain any filenames always refer to a directory.
@@ -36,18 +32,16 @@ var (
 // NewForwardPath creates a ForwardPath that consists of the provided
 // pathname components, without a trailing slash.
 func NewForwardPath(components ...Component) ForwardPath {
-	if len(components) == 0 {
-		return ForwardPath{}
-	}
 	return ForwardPath{
-		components: append([]Component(nil), components...),
+		components: append(ComponentPath(nil), components...),
 	}
 }
 
-// ToList returns the pathname components of the path. The resulting
-// list must not be modified. Appending to it is permitted, as this
-// does not affect the path.
-func (p ForwardPath) ToList() []Component {
+// ToComponentPath returns the pathname components of the path,
+// discarding any trailing slash. The elements of the resulting path
+// must not be modified. Appending to it is permitted, as this does not
+// affect the original path.
+func (p ForwardPath) ToComponentPath() ComponentPath {
 	return p.components[:len(p.components):len(p.components)]
 }
 
@@ -55,7 +49,7 @@ func (p ForwardPath) ToList() []Component {
 // have a trailing slash. The original path is left intact.
 func (p ForwardPath) Append(component Component) ForwardPath {
 	return ForwardPath{
-		components: append(p.ToList(), component),
+		components: append(p.ToComponentPath(), component),
 	}
 }
 
@@ -75,33 +69,14 @@ func (p ForwardPath) StripTrailingSlash() ForwardPath {
 // replaced by ".." components. This is only correct if these components
 // are reversible, meaning that they are directories and not symbolic
 // links.
-func (p ForwardPath) RelativeToReversible(base ForwardPath) RelativePath {
-	matchingCount := 0
-	for matchingCount < len(p.components) && matchingCount < len(base.components) && p.components[matchingCount] == base.components[matchingCount] {
-		matchingCount++
-	}
-	var down ForwardPath
-	if matchingCount < len(p.components) {
-		down = ForwardPath{
-			// Clip the capacity, so that appending to the
-			// resulting path does not modify the original.
-			components:    p.components[matchingCount:len(p.components):len(p.components)],
-			trailingSlash: p.trailingSlash,
-		}
-	}
-	return RelativePath{
-		up:   len(base.components) - matchingCount,
-		down: down,
-	}
+func (p ForwardPath) RelativeToReversible(base ComponentPath) RelativePath {
+	r := p.components.RelativeToReversible(base)
+	r.down.trailingSlash = p.trailingSlash && len(r.down.components) > 0
+	return r
 }
 
 func (p ForwardPath) writeToStringBuilder(separator byte, sb *strings.Builder) {
-	for i, component := range p.components {
-		if i > 0 {
-			sb.WriteByte(separator)
-		}
-		sb.WriteString(component.String())
-	}
+	p.components.writeToStringBuilder(separator, sb)
 	if p.trailingSlash {
 		sb.WriteByte(separator)
 	}
@@ -127,23 +102,13 @@ func (p ForwardPath) GetWindowsString(format WindowsPathFormat) (string, error) 
 
 	// Ensure that we only emit paths with filenames that are valid
 	// on Windows.
-	if err := p.validateWindowsComponents(); err != nil {
+	if err := p.components.validateWindowsComponents(); err != nil {
 		return "", err
 	}
 
 	var sb strings.Builder
 	p.writeToStringBuilder('\\', &sb)
 	return sb.String(), nil
-}
-
-func (p ForwardPath) validateWindowsComponents() error {
-	for _, component := range p.components {
-		componentStr := component.String()
-		if err := validateWindowsComponent(componentStr); err != nil {
-			return util.StatusWrapf(err, "Invalid pathname component %#v", componentStr)
-		}
-	}
-	return nil
 }
 
 // ParseScope is provided, so that ForwardPath implements the Parser
@@ -198,7 +163,7 @@ func (p ForwardPath) Join(componentWalker ComponentWalker) (*ForwardPath, Compon
 	r := &forwardPathRecorder{}
 	if len(p.components) > 0 {
 		r.path = ForwardPath{
-			components:    append([]Component(nil), p.components...),
+			components:    append(ComponentPath(nil), p.components...),
 			trailingSlash: true,
 		}
 	}
