@@ -1,0 +1,4 @@
+# Jsonnet propagates CRLF in multi-line string literals to its JSON
+# output. Make sure Jsonnet source files are checked out in binary form.
+**/*.jsonnet -text
+**/*.libsonnet -text
