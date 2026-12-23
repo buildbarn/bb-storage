@@ -19,7 +19,7 @@ type cmsBlobAccessCreator struct {
 	protoBlobAccessCreator[chunk.Mapping]
 	protoBlobReplicatorCreator[chunk.Mapping]
 
-	chunkStorage         *BlobAccessInfo[*chunk.Chunk]
+	chunkStorage         *BlobAccessInfo[chunk.MaybeChunk]
 	cdcParametersFetcher capabilities.CDCParametersFetcher
 	chunkBytesReader     reader.Reader[[]byte]
 	grpcClientFactory    grpc.ClientFactory
@@ -28,7 +28,7 @@ type cmsBlobAccessCreator struct {
 // NewCMSBlobAccessCreator creates a BlobAccessCreator that can be
 // provided to NewBlobAccessFromConfiguration() to construct a
 // BlobAccess that is suitable for querying for chunk mapping.
-func NewCMSBlobAccessCreator(chunkStorage *BlobAccessInfo[*chunk.Chunk], cdcParametersFetcher capabilities.CDCParametersFetcher, chunkBytesReader reader.Reader[[]byte], grpcClientFactory grpc.ClientFactory) BlobAccessCreator[chunk.Mapping] {
+func NewCMSBlobAccessCreator(chunkStorage *BlobAccessInfo[chunk.MaybeChunk], cdcParametersFetcher capabilities.CDCParametersFetcher, chunkBytesReader reader.Reader[[]byte], grpcClientFactory grpc.ClientFactory) BlobAccessCreator[chunk.Mapping] {
 	return &cmsBlobAccessCreator{
 		chunkStorage:         chunkStorage,
 		cdcParametersFetcher: cdcParametersFetcher,

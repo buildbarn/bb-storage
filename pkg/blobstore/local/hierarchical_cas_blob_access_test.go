@@ -27,18 +27,18 @@ var (
 func TestHierarchicalCASBlobAccessGet(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
 
-	chunkCoder := mock.NewMockCoder[*chunk.Chunk, []byte](ctrl)
-	chunkCoder.EXPECT().Encode(gomock.Any(), gomock.Any()).DoAndReturn(func(val *chunk.Chunk, d digest.Digest) ([]byte, error) {
-		if val == brokenChunk {
+	chunkCoder := mock.NewMockCoder[chunk.MaybeChunk, []byte](ctrl)
+	chunkCoder.EXPECT().Encode(gomock.Any(), gomock.Any()).DoAndReturn(func(val chunk.MaybeChunk, d digest.Digest) ([]byte, error) {
+		if c, err := val.GetChunk(); err == nil && c == brokenChunk {
 			return nil, status.Error(codes.Internal, "Read error")
 		}
 		return []byte("Hello"), nil
 	}).AnyTimes()
-	chunkCoder.EXPECT().Decode(gomock.Any(), gomock.Any()).DoAndReturn(func(data []byte, d digest.Digest) (*chunk.Chunk, error) {
+	chunkCoder.EXPECT().Decode(gomock.Any(), gomock.Any()).DoAndReturn(func(data []byte, d digest.Digest) (chunk.MaybeChunk, error) {
 		if string(data) == "error" {
-			return nil, status.Error(codes.Internal, "Read error")
+			return chunk.MaybeChunk{}, status.Error(codes.Internal, "Read error")
 		}
-		return validChunk, nil
+		return chunk.NewMaybeChunkFromChunk(validChunk), nil
 	}).AnyTimes()
 
 	keyLocationMap := mock.NewMockKeyLocationMap(ctrl)
@@ -98,9 +98,9 @@ func TestHierarchicalCASBlobAccessGet(t *testing.T) {
 		getter.EXPECT().Call(helloDigest).
 			Return([]byte("Hello"), func() {}, nil)
 
-		chunk, err := blobAccess.Get(ctx, helloDigest)
+		mc, err := blobAccess.Get(ctx, helloDigest)
 		require.NoError(t, err)
-		require.Equal(t, validChunk, chunk)
+		require.Equal(t, chunk.NewMaybeChunkFromChunk(validChunk), mc)
 	})
 
 	t.Run("RefreshSyncWithCanonical", func(t *testing.T) {
@@ -121,9 +121,9 @@ func TestHierarchicalCASBlobAccessGet(t *testing.T) {
 		locationBlobMap.EXPECT().Get(location2).Return(getter3.Call, false)
 		keyLocationMap.EXPECT().Put(lookupKey1, location2, blockReferenceResolver)
 
-		chunk, err := blobAccess.Get(ctx, helloDigest)
+		mc, err := blobAccess.Get(ctx, helloDigest)
 		require.NoError(t, err)
-		require.Equal(t, validChunk, chunk)
+		require.Equal(t, chunk.NewMaybeChunkFromChunk(validChunk), mc)
 	})
 
 	t.Run("RefreshSuccess", func(t *testing.T) {
@@ -153,27 +153,27 @@ func TestHierarchicalCASBlobAccessGet(t *testing.T) {
 		keyLocationMap.EXPECT().Put(canonicalKey, location2, blockReferenceResolver)
 		keyLocationMap.EXPECT().Put(lookupKey1, location2, blockReferenceResolver)
 
-		chunk, err := blobAccess.Get(ctx, helloDigest)
+		mc, err := blobAccess.Get(ctx, helloDigest)
 		require.NoError(t, err)
-		require.Equal(t, validChunk, chunk)
+		require.Equal(t, chunk.NewMaybeChunkFromChunk(validChunk), mc)
 	})
 }
 
 func TestHierarchicalCASBlobAccessPut(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
 
-	chunkCoder := mock.NewMockCoder[*chunk.Chunk, []byte](ctrl)
-	chunkCoder.EXPECT().Encode(gomock.Any(), gomock.Any()).DoAndReturn(func(val *chunk.Chunk, d digest.Digest) ([]byte, error) {
-		if val == brokenChunk {
+	chunkCoder := mock.NewMockCoder[chunk.MaybeChunk, []byte](ctrl)
+	chunkCoder.EXPECT().Encode(gomock.Any(), gomock.Any()).DoAndReturn(func(val chunk.MaybeChunk, d digest.Digest) ([]byte, error) {
+		if c, err := val.GetChunk(); err == nil && c == brokenChunk {
 			return nil, status.Error(codes.Internal, "Read error")
 		}
 		return []byte("Hello"), nil
 	}).AnyTimes()
-	chunkCoder.EXPECT().Decode(gomock.Any(), gomock.Any()).DoAndReturn(func(data []byte, d digest.Digest) (*chunk.Chunk, error) {
+	chunkCoder.EXPECT().Decode(gomock.Any(), gomock.Any()).DoAndReturn(func(data []byte, d digest.Digest) (chunk.MaybeChunk, error) {
 		if string(data) == "error" {
-			return nil, status.Error(codes.Internal, "Read error")
+			return chunk.MaybeChunk{}, status.Error(codes.Internal, "Read error")
 		}
-		return validChunk, nil
+		return chunk.NewMaybeChunkFromChunk(validChunk), nil
 	}).AnyTimes()
 
 	keyLocationMap := mock.NewMockKeyLocationMap(ctrl)
@@ -197,7 +197,7 @@ func TestHierarchicalCASBlobAccessPut(t *testing.T) {
 		require.Equal(
 			t,
 			status.Error(codes.Internal, "Read error"),
-			blobAccess.Put(ctx, helloDigest, brokenChunk),
+			blobAccess.Put(ctx, helloDigest, chunk.NewMaybeChunkFromChunk(brokenChunk)),
 		)
 	})
 
@@ -214,7 +214,7 @@ func TestHierarchicalCASBlobAccessPut(t *testing.T) {
 			blobAccess.Put(
 				ctx,
 				helloDigest,
-				validChunk,
+				chunk.NewMaybeChunkFromChunk(validChunk),
 			),
 		)
 	})
@@ -234,7 +234,7 @@ func TestHierarchicalCASBlobAccessPut(t *testing.T) {
 			blobAccess.Put(
 				ctx,
 				helloDigest,
-				validChunk,
+				chunk.NewMaybeChunkFromChunk(validChunk),
 			),
 		)
 	})
@@ -252,7 +252,7 @@ func TestHierarchicalCASBlobAccessPut(t *testing.T) {
 			blobAccess.Put(
 				ctx,
 				helloDigest,
-				validChunk,
+				chunk.NewMaybeChunkFromChunk(validChunk),
 			),
 		)
 	})
@@ -276,7 +276,7 @@ func TestHierarchicalCASBlobAccessPut(t *testing.T) {
 			blobAccess.Put(
 				ctx,
 				helloDigest,
-				validChunk,
+				chunk.NewMaybeChunkFromChunk(validChunk),
 			),
 		)
 	})
@@ -304,7 +304,7 @@ func TestHierarchicalCASBlobAccessPut(t *testing.T) {
 			blobAccess.Put(
 				ctx,
 				helloDigest,
-				validChunk,
+				chunk.NewMaybeChunkFromChunk(validChunk),
 			),
 		)
 	})
@@ -313,18 +313,18 @@ func TestHierarchicalCASBlobAccessPut(t *testing.T) {
 func TestHierarchicalCASBlobAccessFindMissing(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
 
-	chunkCoder := mock.NewMockCoder[*chunk.Chunk, []byte](ctrl)
-	chunkCoder.EXPECT().Encode(gomock.Any(), gomock.Any()).DoAndReturn(func(val *chunk.Chunk, d digest.Digest) ([]byte, error) {
-		if val == brokenChunk {
+	chunkCoder := mock.NewMockCoder[chunk.MaybeChunk, []byte](ctrl)
+	chunkCoder.EXPECT().Encode(gomock.Any(), gomock.Any()).DoAndReturn(func(val chunk.MaybeChunk, d digest.Digest) ([]byte, error) {
+		if c, err := val.GetChunk(); err == nil && c == brokenChunk {
 			return nil, status.Error(codes.Internal, "Read error")
 		}
 		return []byte("Hello"), nil
 	}).AnyTimes()
-	chunkCoder.EXPECT().Decode(gomock.Any(), gomock.Any()).DoAndReturn(func(data []byte, d digest.Digest) (*chunk.Chunk, error) {
+	chunkCoder.EXPECT().Decode(gomock.Any(), gomock.Any()).DoAndReturn(func(data []byte, d digest.Digest) (chunk.MaybeChunk, error) {
 		if string(data) == "error" {
-			return nil, status.Error(codes.Internal, "Read error")
+			return chunk.MaybeChunk{}, status.Error(codes.Internal, "Read error")
 		}
-		return validChunk, nil
+		return chunk.NewMaybeChunkFromChunk(validChunk), nil
 	}).AnyTimes()
 
 	keyLocationMap := mock.NewMockKeyLocationMap(ctrl)
