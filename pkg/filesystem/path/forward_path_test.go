@@ -15,11 +15,7 @@ import (
 )
 
 func newTestForwardPath(components ...string) path.ForwardPath {
-	l := make([]path.Component, 0, len(components))
-	for _, component := range components {
-		l = append(l, path.MustNewComponent(component))
-	}
-	return path.NewForwardPath(l...)
+	return newTestComponentPath(components...).ToForwardPath()
 }
 
 func mustParseForwardPath(s string) path.ForwardPath {
