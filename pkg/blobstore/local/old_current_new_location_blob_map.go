@@ -123,13 +123,17 @@ type OldCurrentNewLocationBlobMap struct {
 	lastRemovedOldBlockInsertionTime prometheus.Gauge
 }
 
+func toUnixTime(t time.Time) float64 {
+	return t.Sub(time.Unix(0, 0)).Seconds()
+}
+
 func unixTime() float64 {
-	return time.Now().Sub(time.Unix(0, 0)).Seconds()
+	return toUnixTime(time.Now())
 }
 
 // NewOldCurrentNewLocationBlobMap creates a new instance of
 // OldCurrentNewLocationBlobMap.
-func NewOldCurrentNewLocationBlobMap(blockList BlockList, blockListGrowthPolicy BlockListGrowthPolicy, errorLogger util.ErrorLogger, storageType string, blockSizeBytes int64, oldBlocksCount, newBlocksCount, initialBlocksCount int) *OldCurrentNewLocationBlobMap {
+func NewOldCurrentNewLocationBlobMap(blockList BlockList, blockListGrowthPolicy BlockListGrowthPolicy, errorLogger util.ErrorLogger, storageType string, blockSizeBytes int64, oldBlocksCount, newBlocksCount int, initialBlocks []InitialBlockInfo) *OldCurrentNewLocationBlobMap {
 	oldCurrentNewLocationBlobMapPrometheusMetrics.Do(func() {
 		prometheus.MustRegister(oldCurrentNewLocationBlobMapLastRemovedOldBlockInsertionTime)
 	})
@@ -145,8 +149,6 @@ func NewOldCurrentNewLocationBlobMap(blockList BlockList, blockListGrowthPolicy 
 		lastRemovedOldBlockInsertionTime: oldCurrentNewLocationBlobMapLastRemovedOldBlockInsertionTime.WithLabelValues(storageType),
 	}
 	lbm.resetAllocationBlockIndex()
-	now := unixTime()
-	lbm.lastRemovedOldBlockInsertionTime.Set(now)
 
 	// Configure the layout based on the number of blocks that were
 	// persisted and restored. Promote as many blocks as possible
@@ -154,7 +156,7 @@ func NewOldCurrentNewLocationBlobMap(blockList BlockList, blockListGrowthPolicy 
 	// additional blocks from "old" to "current". It may be the case
 	// that we're left with too many "old" blocks afterwards. Force
 	// those to be released during the next Put() operation.
-	initialOldBlocksCount := initialBlocksCount
+	initialOldBlocksCount := len(initialBlocks)
 	for initialOldBlocksCount > 0 && blockListGrowthPolicy.ShouldGrowNewBlocks(0, lbm.newBlocks) {
 		initialOldBlocksCount--
 		lbm.newBlocks++
@@ -163,11 +165,27 @@ func NewOldCurrentNewLocationBlobMap(blockList BlockList, blockListGrowthPolicy 
 		initialOldBlocksCount--
 		lbm.currentBlocks++
 	}
+
+	// A block is moved from "current" to "old" when the block that
+	// follows it at a distance of the number of "current" and "new"
+	// blocks is created. Use the creation time of that block as the
+	// insertion time of the "old" block. This is exact, unless the
+	// number of "current" and "new" blocks was changed across restarts.
 	for i := 0; i < initialOldBlocksCount; i++ {
 		lbm.oldBlocks = append(lbm.oldBlocks, oldBlockState{
-			insertionTime: now,
+			insertionTime: toUnixTime(initialBlocks[i+lbm.currentBlocks+lbm.newBlocks].CreationTime),
 		})
 	}
+
+	// No "old" block has been removed since startup. Until one is,
+	// report the insertion time of the next one to be removed. This
+	// underestimates retention by at most one block rotation.
+	if len(lbm.oldBlocks) > 0 {
+		lbm.lastRemovedOldBlockInsertionTime.Set(lbm.oldBlocks[0].insertionTime)
+	} else {
+		lbm.lastRemovedOldBlockInsertionTime.Set(unixTime())
+	}
+
 	if len(lbm.oldBlocks) > lbm.desiredOldBlocksCount {
 		lbm.totalBlocksToBeReleased.Store(uint64(len(lbm.oldBlocks) - lbm.desiredOldBlocksCount))
 	}

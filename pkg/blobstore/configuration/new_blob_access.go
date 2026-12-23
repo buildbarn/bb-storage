@@ -223,7 +223,7 @@ func (nc *simpleNestedBlobAccessCreator[T]) newNestedBlobAccessBare(configuratio
 		var globalLock sync.RWMutex
 		var blockList local.BlockList
 		var keyLocationMapHashInitialization uint64
-		initialBlockCount := 0
+		var initialBlocks []local.InitialBlockInfo
 		if persistent == nil {
 			// Persistency is disabled. Provide a simple
 			// volatile BlockList.
@@ -249,8 +249,9 @@ func (nc *simpleNestedBlobAccessCreator[T]) newNestedBlobAccessBare(configuratio
 			// the dimensions of the OldNewCurrentLocationBlobMap
 			// can be set properly.
 			var persistentBlockList *local.PersistentBlockList
-			persistentBlockList, initialBlockCount = local.NewPersistentBlockList(
+			persistentBlockList, initialBlocks = local.NewPersistentBlockList(
 				blockAllocator,
+				clock.SystemClock,
 				persistentState.OldestEpochId,
 				persistentState.Blocks,
 			)
@@ -307,7 +308,7 @@ func (nc *simpleNestedBlobAccessCreator[T]) newNestedBlobAccessBare(configuratio
 			int64(sectorSizeBytes)*blockSectorCount,
 			int(backend.Local.OldBlocks),
 			int(backend.Local.NewBlocks),
-			initialBlockCount,
+			initialBlocks,
 		)
 
 		keyLocationMap, _, err := lossymap.NewHashMapFromConfiguration(
