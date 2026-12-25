@@ -686,8 +686,9 @@ message LocalBlobAccessConfiguration {
   // achieved by using HierarchicalInstanceNamesBlobAccess.
   bool hierarchical_instance_names = 14;
 
-  // The chunking parameters advertised via GetCapabilities, setting
-  // this announces support for the SplitBlob and SpliceBlob api calls.
+  // The chunking parameters advertised via GetCapabilities. Required
+  // for local Chunk Storage backends that serve GetCapabilities. A
+  // backend used only as the fast side of read_caching may omit them.
   //
   // Adding the chunking parameters does not make the underlying
   // blobstore enforce the chunking parameters or implement the split
