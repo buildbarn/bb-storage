@@ -14,6 +14,7 @@ import (
 	_ "net/http/pprof"
 	"os"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/buildbarn/bb-storage/pkg/clock"
@@ -26,7 +27,7 @@ import (
 	pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/global"
 	"github.com/buildbarn/bb-storage/pkg/util"
 	"github.com/gorilla/mux"
-	grpc_prometheus "github.com/grpc-ecosystem/go-grpc-prometheus"
+	grpc_prometheus "github.com/grpc-ecosystem/go-grpc-middleware/providers/prometheus"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/prometheus/client_golang/prometheus/push"
@@ -48,6 +49,16 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.4.0"
 	"go.opentelemetry.io/otel/trace"
 )
+
+var grpcClientMetrics = sync.OnceValue(func() *grpc_prometheus.ClientMetrics {
+	metrics := grpc_prometheus.NewClientMetrics(
+		grpc_prometheus.WithClientHandlingTimeHistogram(
+			grpc_prometheus.WithHistogramBuckets(util.DecimalExponentialBuckets(-3, 6, 2)),
+		),
+	)
+	prometheus.MustRegister(metrics)
+	return metrics
+})
 
 // LifecycleState is returned by ApplyConfiguration. It can be used by
 // the caller to report whether the application has started up
@@ -151,13 +162,9 @@ func ApplyConfiguration(configuration *pb.Configuration, group program.Group) (*
 	// Install Prometheus gRPC interceptors, only if the metrics
 	// endpoint or Pushgateway is enabled.
 	if configuration.GetDiagnosticsHttpServer().GetEnablePrometheus() || configuration.GetPrometheusPushgateway() != nil {
-		grpc_prometheus.EnableClientHandlingTimeHistogram(
-			grpc_prometheus.WithHistogramBuckets(
-				util.DecimalExponentialBuckets(-3, 6, 2),
-			),
-		)
-		grpcUnaryInterceptors = append(grpcUnaryInterceptors, grpc_prometheus.UnaryClientInterceptor)
-		grpcStreamInterceptors = append(grpcStreamInterceptors, grpc_prometheus.StreamClientInterceptor)
+		clientMetrics := grpcClientMetrics()
+		grpcUnaryInterceptors = append(grpcUnaryInterceptors, clientMetrics.UnaryClientInterceptor())
+		grpcStreamInterceptors = append(grpcStreamInterceptors, clientMetrics.StreamClientInterceptor())
 	}
 
 	// Perform tracing using OpenTelemetry.
