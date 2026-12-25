@@ -20,10 +20,30 @@ import (
 )
 
 func TestMergingProviderZero(t *testing.T) {
-	provider := capabilities.NewMergingProvider(nil)
 	instanceName := util.Must(digest.NewInstanceName("example"))
 
 	t.Run("Failure", func(t *testing.T) {
+		provider := capabilities.NewMergingProvider(nil, nil)
+		_, err := provider.GetCapabilities(context.Background(), instanceName)
+		testutil.RequireEqualStatus(t, status.Error(codes.NotFound, "No capabilities providers registered"), err)
+	})
+
+	t.Run("APIVersionsOnly", func(t *testing.T) {
+		provider := capabilities.NewMergingProvider(nil, &remoteexecution.ServerCapabilities{
+			HighApiVersion: &semver.SemVer{Major: 2, Minor: 12},
+		})
+		_, err := provider.GetCapabilities(context.Background(), instanceName)
+		testutil.RequireEqualStatus(t, status.Error(codes.NotFound, "No capabilities providers registered"), err)
+	})
+
+	t.Run("StaticOnly", func(t *testing.T) {
+		provider := capabilities.NewMergingProvider(nil, &remoteexecution.ServerCapabilities{
+			CacheCapabilities: &remoteexecution.CacheCapabilities{
+				DigestFunctions: digest.SupportedDigestFunctions,
+			},
+			ExecutionCapabilities: &remoteexecution.ExecutionCapabilities{ExecEnabled: true},
+			HighApiVersion:        &semver.SemVer{Major: 2, Minor: 12},
+		})
 		_, err := provider.GetCapabilities(context.Background(), instanceName)
 		testutil.RequireEqualStatus(t, status.Error(codes.NotFound, "No capabilities providers registered"), err)
 	})
@@ -33,7 +53,7 @@ func TestMergingProviderOne(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
 
 	baseProvider := mock.NewMockCapabilitiesProvider(ctrl)
-	provider := capabilities.NewMergingProvider([]capabilities.Provider{baseProvider})
+	provider := capabilities.NewMergingProvider([]capabilities.Provider{baseProvider}, nil)
 	instanceName := util.Must(digest.NewInstanceName("example"))
 
 	t.Run("Success", func(t *testing.T) {
@@ -74,10 +94,16 @@ func TestMergingProviderMultiple(t *testing.T) {
 		actionCache,
 		contentAddressableStorage,
 		scheduler,
+	}, &remoteexecution.ServerCapabilities{
+		CacheCapabilities: &remoteexecution.CacheCapabilities{
+			MaxBatchTotalSizeBytes: 1 << 20,
+		},
+		HighApiVersion: &semver.SemVer{Major: 2, Minor: 12},
 	})
 	instanceName := util.Must(digest.NewInstanceName("example"))
 
 	t.Run("AllNotFound", func(t *testing.T) {
+		// Static capabilities must not mask errors from all backends.
 		actionCache.EXPECT().GetCapabilities(gomock.Any(), instanceName).
 			Return(nil, status.Error(codes.NotFound, "Unknown instance name: \"example\""))
 		contentAddressableStorage.EXPECT().GetCapabilities(gomock.Any(), instanceName).
@@ -140,6 +166,7 @@ func TestMergingProviderMultiple(t *testing.T) {
 		require.NoError(t, err)
 		testutil.RequireEqualProto(t, &remoteexecution.ServerCapabilities{
 			CacheCapabilities: &remoteexecution.CacheCapabilities{
+				MaxBatchTotalSizeBytes: 1 << 20,
 				ActionCacheUpdateCapabilities: &remoteexecution.ActionCacheUpdateCapabilities{
 					UpdateEnabled: true,
 				},
@@ -192,6 +219,7 @@ func TestMergingProviderMultiple(t *testing.T) {
 		require.NoError(t, err)
 		testutil.RequireEqualProto(t, &remoteexecution.ServerCapabilities{
 			CacheCapabilities: &remoteexecution.CacheCapabilities{
+				MaxBatchTotalSizeBytes: 1 << 20,
 				ActionCacheUpdateCapabilities: &remoteexecution.ActionCacheUpdateCapabilities{
 					UpdateEnabled: true,
 				},
@@ -216,7 +244,9 @@ func TestMergingProviderWithCompression(t *testing.T) {
 
 	blobAccessProvider := mock.NewMockCapabilitiesProvider(ctrl)
 
-	compressionProvider := capabilities.NewStaticProvider(&remoteexecution.ServerCapabilities{
+	provider := capabilities.NewMergingProvider([]capabilities.Provider{
+		blobAccessProvider,
+	}, &remoteexecution.ServerCapabilities{
 		CacheCapabilities: &remoteexecution.CacheCapabilities{
 			SupportedCompressors: []remoteexecution.Compressor_Value{
 				remoteexecution.Compressor_IDENTITY,
@@ -228,10 +258,6 @@ func TestMergingProviderWithCompression(t *testing.T) {
 		},
 	})
 
-	provider := capabilities.NewMergingProvider([]capabilities.Provider{
-		blobAccessProvider,
-		compressionProvider,
-	})
 	instanceName := util.Must(digest.NewInstanceName("example"))
 
 	blobAccessProvider.EXPECT().GetCapabilities(gomock.Any(), instanceName).

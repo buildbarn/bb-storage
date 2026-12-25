@@ -15,7 +15,8 @@ import (
 )
 
 type mergingProvider struct {
-	providers []Provider
+	providers          []Provider
+	staticCapabilities *remoteexecution.ServerCapabilities
 }
 
 // NewMergingProvider creates a capabilities provider that merges the
@@ -23,19 +24,22 @@ type mergingProvider struct {
 // used by frontend processes to merge the capabilities reported by
 // separate storage cluster and scheduler.
 //
+// If non-nil, staticCapabilities modifies the response of a service
+// without modifying the return code. With no providers, there is no
+// response to supplement, so GetCapabilities() returns NotFound.
+//
 // This implementation assumes that backends report non-overlapping
 // capabilities.
-func NewMergingProvider(providers []Provider) Provider {
-	// Only use an actual instance of mergingProvider if multiple
-	// backends are provided. This keeps the implementation simple.
-	switch len(providers) {
-	case 0:
+func NewMergingProvider(providers []Provider, staticCapabilities *remoteexecution.ServerCapabilities) Provider {
+	switch {
+	case len(providers) == 0:
 		return emptyProvider{}
-	case 1:
+	case len(providers) == 1 && staticCapabilities == nil:
 		return providers[0]
 	default:
 		return &mergingProvider{
-			providers: providers,
+			providers:          providers,
+			staticCapabilities: staticCapabilities,
 		}
 	}
 }
@@ -87,17 +91,18 @@ func (p *mergingProvider) GetCapabilities(ctx context.Context, instanceName dige
 			CacheCapabilities:     result.capabilities.CacheCapabilities,
 			ExecutionCapabilities: result.capabilities.ExecutionCapabilities,
 		})
-		if capabilities.DeprecatedApiVersion == nil || (result.capabilities.DeprecatedApiVersion != nil && versionIsLess(capabilities.DeprecatedApiVersion, result.capabilities.DeprecatedApiVersion)) {
-			capabilities.DeprecatedApiVersion = result.capabilities.DeprecatedApiVersion
-		}
-		if capabilities.LowApiVersion == nil || (result.capabilities.LowApiVersion != nil && versionIsLess(capabilities.LowApiVersion, result.capabilities.LowApiVersion)) {
-			capabilities.LowApiVersion = result.capabilities.LowApiVersion
-		}
-		if capabilities.HighApiVersion == nil || (result.capabilities.HighApiVersion != nil && versionIsLess(result.capabilities.HighApiVersion, capabilities.HighApiVersion)) {
-			capabilities.HighApiVersion = result.capabilities.HighApiVersion
-		}
+		mergeAPIVersions(&capabilities, result.capabilities)
 	}
 	if capabilities.CacheCapabilities != nil || capabilities.ExecutionCapabilities != nil {
+		if s := p.staticCapabilities; s != nil {
+			if capabilities.CacheCapabilities != nil && s.CacheCapabilities != nil {
+				proto.Merge(capabilities.CacheCapabilities, s.CacheCapabilities)
+			}
+			if capabilities.ExecutionCapabilities != nil && s.ExecutionCapabilities != nil {
+				proto.Merge(capabilities.ExecutionCapabilities, s.ExecutionCapabilities)
+			}
+			mergeAPIVersions(&capabilities, s)
+		}
 		return &capabilities, nil
 	}
 
@@ -116,6 +121,18 @@ type emptyProvider struct{}
 
 func (emptyProvider) GetCapabilities(ctx context.Context, instanceName digest.InstanceName) (*remoteexecution.ServerCapabilities, error) {
 	return nil, status.Error(codes.NotFound, "No capabilities providers registered")
+}
+
+func mergeAPIVersions(dst, src *remoteexecution.ServerCapabilities) {
+	if dst.DeprecatedApiVersion == nil || (src.DeprecatedApiVersion != nil && versionIsLess(dst.DeprecatedApiVersion, src.DeprecatedApiVersion)) {
+		dst.DeprecatedApiVersion = src.DeprecatedApiVersion
+	}
+	if dst.LowApiVersion == nil || (src.LowApiVersion != nil && versionIsLess(dst.LowApiVersion, src.LowApiVersion)) {
+		dst.LowApiVersion = src.LowApiVersion
+	}
+	if dst.HighApiVersion == nil || (src.HighApiVersion != nil && versionIsLess(src.HighApiVersion, dst.HighApiVersion)) {
+		dst.HighApiVersion = src.HighApiVersion
+	}
 }
 
 func versionIsLess(a, b *semver.SemVer) bool {
