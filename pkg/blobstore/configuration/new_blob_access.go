@@ -364,13 +364,12 @@ func (nc *simpleNestedBlobAccessCreator[T]) newNestedBlobAccessBare(configuratio
 			}
 			capabilitiesProvider = capabilities.NewMergingProvider([]capabilities.Provider{
 				capabilitiesProvider,
-				capabilities.NewStaticProvider(&remoteexecution.ServerCapabilities{
-					CacheCapabilities: &remoteexecution.CacheCapabilities{
-						SplitBlobSupport:  true,
-						SpliceBlobSupport: true,
-						RepMaxCdcParams:   chunkingParameters,
-					},
-				}),
+			}, &remoteexecution.ServerCapabilities{
+				CacheCapabilities: &remoteexecution.CacheCapabilities{
+					SplitBlobSupport:  true,
+					SpliceBlobSupport: true,
+					RepMaxCdcParams:   chunkingParameters,
+				},
 			})
 		}
 		if backend.Local.HierarchicalInstanceNames {
