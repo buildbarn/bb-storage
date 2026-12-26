@@ -40,13 +40,14 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/contrib/propagators/b3"
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/exporters/jaeger"
+	"go.opentelemetry.io/otel/exporters/jaeger" //nolint:staticcheck // SA1019: Jaeger exporter is still supported via configuration.
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.4.0"
 	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 )
 
 // LifecycleState is returned by ApplyConfiguration. It can be used by
@@ -163,7 +164,7 @@ func ApplyConfiguration(configuration *pb.Configuration, group program.Group) (*
 	// Perform tracing using OpenTelemetry.
 	var activeSpansReportingHTTPHandler *bb_otel.ActiveSpansReportingHTTPHandler
 	if tracingConfiguration, enableActiveSpans := configuration.GetTracing(), configuration.GetDiagnosticsHttpServer().GetEnableActiveSpans(); tracingConfiguration != nil || enableActiveSpans {
-		tracerProvider := trace.NewNoopTracerProvider()
+		var tracerProvider trace.TracerProvider = noop.NewTracerProvider()
 		if tracingConfiguration != nil {
 			// Special gRPC client factory that doesn't have tracing
 			// enabled. This must be used by the OTLP span exporter

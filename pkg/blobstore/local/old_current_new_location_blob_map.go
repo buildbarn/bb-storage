@@ -124,7 +124,7 @@ type OldCurrentNewLocationBlobMap struct {
 }
 
 func unixTime() float64 {
-	return time.Now().Sub(time.Unix(0, 0)).Seconds()
+	return time.Since(time.Unix(0, 0)).Seconds()
 }
 
 // NewOldCurrentNewLocationBlobMap creates a new instance of

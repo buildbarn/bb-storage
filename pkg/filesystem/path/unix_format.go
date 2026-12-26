@@ -56,7 +56,7 @@ func (p unixParser) ParseScope(scopeWalker ScopeWalker) (next ComponentWalker, r
 		return nil, nil, err
 	}
 
-	return next, unixRelativeParser{p.path}, nil
+	return next, unixRelativeParser(p), nil
 }
 
 type unixRelativeParser struct {

@@ -18,5 +18,5 @@ type ClientDialer func(ctx context.Context, target string, opts ...grpc.DialOpti
 // BaseClientDialer is a ClientDialer that simply calls gRPC's
 // DialContext() function.
 func BaseClientDialer(ctx context.Context, target string, opts ...grpc.DialOption) (grpc.ClientConnInterface, error) {
-	return grpc.DialContext(ctx, target, opts...)
+	return grpc.DialContext(ctx, target, opts...) //nolint:staticcheck // SA1019: grpc.NewClient changes default resolver from passthrough to dns and drops ctx.
 }

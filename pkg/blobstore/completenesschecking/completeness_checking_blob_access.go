@@ -178,7 +178,7 @@ func (ba *completenessCheckingBlobAccess) checkCompleteness(ctx context.Context,
 				if _, err := io.ReadFull(fieldReader, directoryData); err != nil {
 					return err
 				}
-				var directory *remoteexecution.Directory = &remoteexecution.Directory{}
+				directory := &remoteexecution.Directory{}
 				if err := proto.Unmarshal(directoryData, directory); err != nil {
 					return err
 				}
