@@ -7,10 +7,10 @@ gomock(
     interfaces = [
         "AEAD",
         "IntTreeDirectoryVisitor",
+        "KeyHasher",
         "Reader",
         "ReadCloser",
         "RecordArray",
-        "RecordKeyHasher",
         "ResponseWriter",
         "RoundTripper",
         "ValueComparator",

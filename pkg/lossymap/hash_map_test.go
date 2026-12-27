@@ -1,6 +1,8 @@
 package lossymap_test
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"testing"
 
 	"github.com/buildbarn/bb-storage/internal/mock"
@@ -18,11 +20,11 @@ func TestHashMap(t *testing.T) {
 	ctrl := gomock.NewController(t)
 
 	recordArray := mock.NewMockRecordArray(ctrl)
-	recordKeyHasher := mock.NewMockRecordKeyHasher(ctrl)
+	keyHasher := mock.NewMockKeyHasher(ctrl)
 	valueComparator := mock.NewMockValueComparator(ctrl)
 	m := lossymap.NewHashMap(
 		recordArray,
-		recordKeyHasher.Call,
+		keyHasher.Call,
 		/* recordCount = */ 13,
 		valueComparator.Call,
 		/* maximumGetAttempts = */ 2,
@@ -34,6 +36,10 @@ func TestHashMap(t *testing.T) {
 		DoAndReturn(func(a, b *int) int { return *a - *b }).
 		AnyTimes()
 
+	// Key 1 has hash 21, for which attempts 0 and 1 use indices 9
+	// and 12. Key 2 has hash 3, for which attempt 1 uses index 3.
+	key1, key2 := 1, 2
+
 	// TODO: Make unit testing coverage more complete.
 
 	t.Run("Get", func(t *testing.T) {
@@ -42,15 +48,12 @@ func TestHashMap(t *testing.T) {
 			// iterations to prevent deadlocks in case the hash
 			// table is full. Put() will also only consider a finite
 			// number of places to store the record.
-			recordKeyHasher.EXPECT().Call(&lossymap.RecordKey[int]{Key: 1}).
-				Return(uint64(21))
-			recordArray.EXPECT().Get(uint64(8), 0).Return(lossymap.Record[int, int]{
+			keyHasher.EXPECT().Call(&key1).Return(uint64(21))
+			recordArray.EXPECT().Get(uint64(9), 0).Return(lossymap.Record[int, int]{
 				RecordKey: lossymap.RecordKey[int]{Key: 2},
 				Value:     2000,
 			}, nil)
-			recordKeyHasher.EXPECT().Call(&lossymap.RecordKey[int]{Key: 1, Attempt: 1}).
-				Return(uint64(28))
-			recordArray.EXPECT().Get(uint64(2), 0).Return(lossymap.Record[int, int]{
+			recordArray.EXPECT().Get(uint64(12), 0).Return(lossymap.Record[int, int]{
 				RecordKey: lossymap.RecordKey[int]{Key: 3},
 				Value:     3000,
 			}, nil)
@@ -63,11 +66,10 @@ func TestHashMap(t *testing.T) {
 	t.Run("Put", func(t *testing.T) {
 		t.Run("SimpleInsertion", func(t *testing.T) {
 			// An unused slot should be overwritten immediately.
-			recordKeyHasher.EXPECT().Call(&lossymap.RecordKey[int]{Key: 1}).
-				Return(uint64(21))
-			recordArray.EXPECT().Get(uint64(8), 0).
+			keyHasher.EXPECT().Call(&key1).Return(uint64(21))
+			recordArray.EXPECT().Get(uint64(9), 0).
 				Return(lossymap.Record[int, int]{}, lossymap.ErrRecordInvalidOrExpired)
-			recordArray.EXPECT().Put(uint64(8), lossymap.Record[int, int]{
+			recordArray.EXPECT().Put(uint64(9), lossymap.Record[int, int]{
 				RecordKey: lossymap.RecordKey[int]{Key: 1},
 				Value:     2000,
 			}, 0)
@@ -80,13 +82,12 @@ func TestHashMap(t *testing.T) {
 			// only permitted if the location is newer. This may
 			// happen in situations where two clients attempt to
 			// upload the same object concurrently.
-			recordKeyHasher.EXPECT().Call(&lossymap.RecordKey[int]{Key: 1}).
-				Return(uint64(21))
-			recordArray.EXPECT().Get(uint64(8), 0).Return(lossymap.Record[int, int]{
+			keyHasher.EXPECT().Call(&key1).Return(uint64(21))
+			recordArray.EXPECT().Get(uint64(9), 0).Return(lossymap.Record[int, int]{
 				RecordKey: lossymap.RecordKey[int]{Key: 1},
 				Value:     1000,
 			}, nil)
-			recordArray.EXPECT().Put(uint64(8), lossymap.Record[int, int]{
+			recordArray.EXPECT().Put(uint64(9), lossymap.Record[int, int]{
 				RecordKey: lossymap.RecordKey[int]{Key: 1},
 				Value:     2000,
 			}, 0)
@@ -97,9 +98,8 @@ func TestHashMap(t *testing.T) {
 		t.Run("OverwriteWithOlder", func(t *testing.T) {
 			// Overwriting the same key with an older location
 			// should be ignored.
-			recordKeyHasher.EXPECT().Call(&lossymap.RecordKey[int]{Key: 1}).
-				Return(uint64(21))
-			recordArray.EXPECT().Get(uint64(8), 0).Return(lossymap.Record[int, int]{
+			keyHasher.EXPECT().Call(&key1).Return(uint64(21))
+			recordArray.EXPECT().Get(uint64(9), 0).Return(lossymap.Record[int, int]{
 				RecordKey: lossymap.RecordKey[int]{Key: 1},
 				Value:     2000,
 			}, nil)
@@ -111,22 +111,19 @@ func TestHashMap(t *testing.T) {
 			// In case we collide with an entry with a newer
 			// location, the other entry is permitted to stay. We
 			// should fall back to an alternative index.
-			recordKeyHasher.EXPECT().Call(&lossymap.RecordKey[int]{Key: 1}).
-				Return(uint64(21))
-			recordArray.EXPECT().Get(uint64(8), 0).Return(lossymap.Record[int, int]{
+			keyHasher.EXPECT().Call(&key1).Return(uint64(21))
+			recordArray.EXPECT().Get(uint64(9), 0).Return(lossymap.Record[int, int]{
 				RecordKey: lossymap.RecordKey[int]{Key: 2},
 				Value:     2000,
 			}, nil)
-			recordKeyHasher.EXPECT().Call(&lossymap.RecordKey[int]{Key: 1, Attempt: 1}).
-				Return(uint64(15))
-			recordArray.EXPECT().Get(uint64(2), 0).
+			recordArray.EXPECT().Get(uint64(12), 0).
 				Return(lossymap.Record[int, int]{}, lossymap.ErrRecordInvalidOrExpired)
 			locationRecord := lossymap.Record[int, int]{
 				RecordKey: lossymap.RecordKey[int]{Key: 1},
 				Value:     1000,
 			}
 			locationRecord.RecordKey.Attempt++
-			recordArray.EXPECT().Put(uint64(2), locationRecord, 0)
+			recordArray.EXPECT().Put(uint64(12), locationRecord, 0)
 
 			require.NoError(t, m.Put(1, 1000, 0))
 		})
@@ -138,19 +135,17 @@ func TestHashMap(t *testing.T) {
 				RecordKey: lossymap.RecordKey[int]{Key: 2},
 				Value:     1000,
 			}
-			recordKeyHasher.EXPECT().Call(&lossymap.RecordKey[int]{Key: 1}).
-				Return(uint64(21))
-			recordArray.EXPECT().Get(uint64(8), 0).Return(locationRecord, nil)
-			recordArray.EXPECT().Put(uint64(8), lossymap.Record[int, int]{
+			keyHasher.EXPECT().Call(&key1).Return(uint64(21))
+			recordArray.EXPECT().Get(uint64(9), 0).Return(locationRecord, nil)
+			recordArray.EXPECT().Put(uint64(9), lossymap.Record[int, int]{
 				RecordKey: lossymap.RecordKey[int]{Key: 1},
 				Value:     2000,
 			}, 0)
-			recordKeyHasher.EXPECT().Call(&lossymap.RecordKey[int]{Key: 2, Attempt: 1}).
-				Return(uint64(22))
-			recordArray.EXPECT().Get(uint64(9), 0).
+			keyHasher.EXPECT().Call(&key2).Return(uint64(3))
+			recordArray.EXPECT().Get(uint64(3), 0).
 				Return(lossymap.Record[int, int]{}, lossymap.ErrRecordInvalidOrExpired)
 			locationRecord.RecordKey.Attempt++
-			recordArray.EXPECT().Put(uint64(9), locationRecord, 0)
+			recordArray.EXPECT().Put(uint64(3), locationRecord, 0)
 
 			require.NoError(t, m.Put(1, 2000, 0))
 		})
@@ -160,15 +155,12 @@ func TestHashMap(t *testing.T) {
 			// stored contain newer records, the record
 			// should be dropped. This should be reported to
 			// the record array.
-			recordKeyHasher.EXPECT().Call(&lossymap.RecordKey[int]{Key: 1}).
-				Return(uint64(21))
-			recordArray.EXPECT().Get(uint64(8), 0).Return(lossymap.Record[int, int]{
+			keyHasher.EXPECT().Call(&key1).Return(uint64(21))
+			recordArray.EXPECT().Get(uint64(9), 0).Return(lossymap.Record[int, int]{
 				RecordKey: lossymap.RecordKey[int]{Key: 2},
 				Value:     2000,
 			}, nil)
-			recordKeyHasher.EXPECT().Call(&lossymap.RecordKey[int]{Key: 1, Attempt: 1}).
-				Return(uint64(15))
-			recordArray.EXPECT().Get(uint64(2), 0).Return(lossymap.Record[int, int]{
+			recordArray.EXPECT().Get(uint64(12), 0).Return(lossymap.Record[int, int]{
 				RecordKey: lossymap.RecordKey[int]{Key: 3},
 				Value:     3000,
 			}, nil)
@@ -180,4 +172,37 @@ func TestHashMap(t *testing.T) {
 			require.NoError(t, m.Put(1, 1000, 0))
 		})
 	})
+}
+
+func TestHashMapProbeSequences(t *testing.T) {
+	// A map that is half full and uses the recommended 16 get
+	// attempts should not drop records with uniformly distributed
+	// keys. This is not the case if keys whose hashes differ only
+	// in their lowest bits probe the same slots, as clusters of
+	// occupied slots then form.
+	const recordCount = 100000
+	valueComparator := func(a, b *int) int { return *a - *b }
+	m := lossymap.NewHashMap(
+		lossymap.NewLowerBoundComparingRecordArray(
+			lossymap.NewSimpleRecordArray[[sha256.Size]byte, int](recordCount),
+			valueComparator,
+		),
+		func(key *[sha256.Size]byte) uint64 { return binary.LittleEndian.Uint64(key[:]) },
+		recordCount,
+		valueComparator,
+		/* maximumGetAttempts = */ 16,
+		/* maximumPutAttempts = */ 64,
+		"name",
+	)
+
+	keys := make([][sha256.Size]byte, recordCount/2)
+	for i := range keys {
+		keys[i] = sha256.Sum256(binary.LittleEndian.AppendUint64(nil, uint64(i)))
+		require.NoError(t, m.Put(keys[i], i+1, 1))
+	}
+	for i, key := range keys {
+		value, err := m.Get(key, 1)
+		require.NoError(t, err)
+		require.Equal(t, i+1, value)
+	}
 }

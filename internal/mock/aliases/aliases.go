@@ -22,6 +22,9 @@ type AEAD = cipher.AEAD
 // arguments.
 type IntTreeDirectoryVisitor = blobstore.TreeDirectoryVisitor[int]
 
+// KeyHasher is declared for unit testing the hash map.
+type KeyHasher = lossymap.KeyHasher[int]
+
 // ReadCloser is an alias of io.ReadCloser.
 type ReadCloser = io.ReadCloser
 
@@ -30,9 +33,6 @@ type Reader = io.Reader
 
 // RecordArray is declared for unit testing the hash map.
 type RecordArray = lossymap.RecordArray[int, int, int]
-
-// RecordKeyHasher is declared for unit testing the hash map.
-type RecordKeyHasher = lossymap.RecordKeyHasher[int]
 
 // ResponseWriter is an alias of http.ResponseWriter.
 type ResponseWriter = http.ResponseWriter

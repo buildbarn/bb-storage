@@ -4,7 +4,6 @@ import (
 	"github.com/buildbarn/bb-storage/pkg/blockdevice"
 	configuration_pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/lossymap"
 	"github.com/buildbarn/bb-storage/pkg/util"
-	"github.com/fxtlabs/primes"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -35,7 +34,7 @@ func NewHashMapFromConfiguration[TKey comparable, TValue, TExpirationData any](
 	configuration *configuration_pb.HashMapConfiguration,
 	name string,
 	recordArrayFactory RecordArrayFactory[TKey, TValue, TExpirationData],
-	recordKeyHasher RecordKeyHasher[TKey],
+	keyHasher KeyHasher[TKey],
 	valueComparator ValueComparator[TValue],
 	persistent bool,
 ) (Map[TKey, TValue, TExpirationData], Syncer, error) {
@@ -73,17 +72,9 @@ func NewHashMapFromConfiguration[TKey comparable, TValue, TExpirationData any](
 		return nil, nil, status.Error(codes.InvalidArgument, "No backend provided")
 	}
 
-	// Considering that HashMap uses simple modulo arithmetic to
-	// store entries in the RecordArray, ensure that the size that
-	// is used is prime. This causes the best dispersion of hash
-	// table entries.
-	for recordCount > 3 && !primes.IsPrime(int(recordCount)) {
-		recordCount--
-	}
-
 	return NewHashMap(
 		recordArray,
-		recordKeyHasher,
+		keyHasher,
 		recordCount,
 		valueComparator,
 		uint8(configuration.MaximumGetAttempts),

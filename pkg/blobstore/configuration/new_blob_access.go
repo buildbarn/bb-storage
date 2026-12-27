@@ -314,17 +314,11 @@ func (nc *simpleNestedBlobAccessCreator[T]) newNestedBlobAccessBare(configuratio
 			backend.Local.KeyLocationMap,
 			"KeyLocationMap:"+storageTypeName,
 			local.LocationRecordArrayFactory,
-			func(k *lossymap.RecordKey[local.Key]) uint64 {
+			func(k *local.Key) uint64 {
 				h := keyLocationMapHashInitialization
-				for _, c := range k.Key {
+				for _, c := range k {
 					h ^= uint64(c)
 					h *= 1099511628211
-				}
-				attempt := k.Attempt
-				for i := 0; i < 4; i++ {
-					h ^= uint64(attempt & 0xff)
-					h *= 1099511628211
-					attempt >>= 8
 				}
 				return h
 			},
