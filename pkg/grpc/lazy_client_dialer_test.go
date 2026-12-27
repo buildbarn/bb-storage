@@ -25,7 +25,7 @@ func TestLazyClientDialer(t *testing.T) {
 	t.Run("DoNothing", func(t *testing.T) {
 		// No actual client connection should be created if no
 		// RPCs are performed.
-		_, err := clientDialer(ctx, "hello", grpc.WithBlock())
+		_, err := clientDialer("hello", grpc.WithBlock())
 		require.NoError(t, err)
 	})
 
@@ -33,10 +33,10 @@ func TestLazyClientDialer(t *testing.T) {
 		// The first time an RPC is called, a client connection
 		// should be created. If this fails, the error should be
 		// propagated.
-		baseClientDialer.EXPECT().Call(ctx, "hello").
+		baseClientDialer.EXPECT().Call("hello").
 			Return(nil, status.Error(codes.Internal, "Some error occurred"))
 
-		clientConnection, err := clientDialer(ctx, "hello")
+		clientConnection, err := clientDialer("hello")
 		require.NoError(t, err)
 		testutil.RequireEqualStatus(
 			t,
@@ -47,7 +47,7 @@ func TestLazyClientDialer(t *testing.T) {
 		// The next time an RPC is called, we should retry
 		// creating the client connection.
 		baseClientConnection := mock.NewMockClientConnInterface(ctrl)
-		baseClientDialer.EXPECT().Call(ctx, "hello").
+		baseClientDialer.EXPECT().Call("hello").
 			Return(baseClientConnection, nil)
 		baseClientConnection.EXPECT().Invoke(ctx, "method", nil, nil)
 
