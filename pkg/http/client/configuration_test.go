@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -22,6 +23,7 @@ import (
 	http_client "github.com/buildbarn/bb-storage/pkg/http/client"
 	"github.com/buildbarn/bb-storage/pkg/program"
 	http_client_pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/http/client"
+	jmespath_pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/jmespath"
 	tls_pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/tls"
 	"github.com/buildbarn/bb-storage/pkg/testutil"
 	"github.com/stretchr/testify/require"
@@ -38,7 +40,7 @@ func (p *atomicCertPoolProvider) GetCertPool() *x509.CertPool {
 	return p.pool.Load()
 }
 
-func generateTestHTTPServerCAAndCertForIP(t *testing.T, commonName string, ip net.IP) ([]byte, *x509.CertPool, tls.Certificate) {
+func generateTestHTTPServerCAAndCertWithSANs(t *testing.T, commonName string, dnsNames []string, ipAddresses []net.IP, rawURIs []string) ([]byte, *x509.CertPool, tls.Certificate) {
 	t.Helper()
 
 	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -62,6 +64,13 @@ func generateTestHTTPServerCAAndCertForIP(t *testing.T, commonName string, ip ne
 	caPool := x509.NewCertPool()
 	caPool.AddCert(caCert)
 
+	var uris []*url.URL
+	for _, rawURI := range rawURIs {
+		u, err := url.Parse(rawURI)
+		require.NoError(t, err)
+		uris = append(uris, u)
+	}
+
 	serverKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	serverTemplate := &x509.Certificate{
@@ -71,7 +80,9 @@ func generateTestHTTPServerCAAndCertForIP(t *testing.T, commonName string, ip ne
 		NotAfter:     now.Add(24 * time.Hour),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		IPAddresses:  []net.IP{ip},
+		DNSNames:     dnsNames,
+		IPAddresses:  ipAddresses,
+		URIs:         uris,
 	}
 	serverDER, err := x509.CreateCertificate(rand.Reader, serverTemplate, caCert, &serverKey.PublicKey, caKey)
 	require.NoError(t, err)
@@ -101,8 +112,8 @@ func startHTTPSServer(t *testing.T, cert tls.Certificate) *httptest.Server {
 }
 
 func TestNewRoundTripperFromConfiguration(t *testing.T) {
-	ca1PEM, _, cert1 := generateTestHTTPServerCAAndCertForIP(t, "http1", net.ParseIP("127.0.0.1"))
-	caWrongIPPEM, _, wrongIPCertSignedByTrusted := generateTestHTTPServerCAAndCertForIP(t, "http-wrong-ip-trusted", net.ParseIP("127.0.0.2"))
+	ca1PEM, _, cert1 := generateTestHTTPServerCAAndCertWithSANs(t, "http1", nil, []net.IP{net.ParseIP("127.0.0.1")}, nil)
+	caWrongIPPEM, _, wrongIPCertSignedByTrusted := generateTestHTTPServerCAAndCertWithSANs(t, "http-wrong-ip-trusted", nil, []net.IP{net.ParseIP("127.0.0.2")}, nil)
 
 	srv1 := startHTTPSServer(t, cert1)
 	srvWrongIP := startHTTPSServer(t, wrongIPCertSignedByTrusted)
@@ -145,8 +156,6 @@ func TestNewRoundTripperFromConfiguration(t *testing.T) {
 			}, dependenciesGroup)
 			require.NoError(t, err)
 
-			// Connecting to 127.0.0.1 with a cert issued for 127.0.0.2 by a
-			// trusted CA must fail standard library IP SAN verification.
 			_, err = (&http.Client{Transport: rt}).Get(srvWrongIP.URL)
 			require.Error(t, err)
 			require.Contains(t, err.Error(), "certificate is valid for 127.0.0.2, not 127.0.0.1")
@@ -177,8 +186,8 @@ func TestNewRoundTripperFromConfiguration(t *testing.T) {
 }
 
 func TestCertPoolUpdatingRoundTripperRotation(t *testing.T) {
-	_, ca1Pool, cert1 := generateTestHTTPServerCAAndCertForIP(t, "http1", net.ParseIP("127.0.0.1"))
-	_, ca2Pool, cert2 := generateTestHTTPServerCAAndCertForIP(t, "http2", net.ParseIP("127.0.0.1"))
+	_, ca1Pool, cert1 := generateTestHTTPServerCAAndCertWithSANs(t, "http1", nil, []net.IP{net.ParseIP("127.0.0.1")}, nil)
+	_, ca2Pool, cert2 := generateTestHTTPServerCAAndCertWithSANs(t, "http2", nil, []net.IP{net.ParseIP("127.0.0.1")}, nil)
 
 	srv1 := startHTTPSServer(t, cert1)
 	srv2 := startHTTPSServer(t, cert2)
@@ -203,12 +212,152 @@ func TestCertPoolUpdatingRoundTripperRotation(t *testing.T) {
 		return nil
 	}
 
-	// Initial CA1 trusts srv1 and rejects srv2.
 	require.NoError(t, get(srv1.URL))
 	require.Error(t, get(srv2.URL))
 
-	// Rotate to CA2: srv2 succeeds and srv1 is rejected without caller calling CloseIdleConnections.
 	provider.pool.Store(ca2Pool)
 	require.NoError(t, get(srv2.URL))
 	require.Error(t, get(srv1.URL))
+}
+
+func TestNewRoundTripperFromConfigurationServerCertificateValidation(t *testing.T) {
+	const expectedSPIFFE = "spiffe://example.svc.id.goog/ns/buildbarn/sa/bb-storage"
+	const wrongSPIFFE = "spiffe://example.svc.id.goog/ns/buildbarn/sa/other"
+
+	ca1PEM, _, spiffe1Cert := generateTestHTTPServerCAAndCertWithSANs(t, "spiffe1", nil, nil, []string{expectedSPIFFE})
+	_, _, wrongURICert := generateTestHTTPServerCAAndCertWithSANs(t, "spiffe-wrong", nil, nil, []string{wrongSPIFFE})
+	ca2PEM, _, dnsAndSpiffeCert := generateTestHTTPServerCAAndCertWithSANs(t, "dns-spiffe", []string{"storage.example.com"}, []net.IP{net.ParseIP("127.0.0.1")}, []string{expectedSPIFFE})
+
+	spiffe1Srv := startHTTPSServer(t, spiffe1Cert)
+	wrongURISrv := startHTTPSServer(t, wrongURICert)
+	dnsAndSpiffeSrv := startHTTPSServer(t, dnsAndSpiffeCert)
+
+	get := func(rt http.RoundTripper, targetURL string) error {
+		resp, err := (&http.Client{Transport: rt}).Get(targetURL)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		return nil
+	}
+
+	t.Run("RejectSkipHostnameWithoutExpression", func(t *testing.T) {
+		err := program.RunLocal(context.Background(), func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
+			_, err := http_client.NewRoundTripperFromConfiguration(&http_client_pb.Configuration{
+				Tls: &tls_pb.ClientConfiguration{
+					ServerCertificateValidation: &tls_pb.ServerCertificateValidation{
+						SkipHostnameVerification: true,
+					},
+				},
+			}, dependenciesGroup)
+			testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Failed to create server certificate verifier: Cannot skip hostname verification without specifying a validation JMESPath expression"), err)
+			return nil
+		})
+		require.NoError(t, err)
+	})
+
+	t.Run("SPIFFEOnlyServerCertHandshakes", func(t *testing.T) {
+		err := program.RunLocal(context.Background(), func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
+			// Default verification fails on a SPIFFE-only cert with no DNS/IP SANs.
+			defaultRT, err := http_client.NewRoundTripperFromConfiguration(&http_client_pb.Configuration{
+				Tls: &tls_pb.ClientConfiguration{
+					ServerCertificateAuthorities: &tls_pb.X509CertificateAuthorities{
+						CertificateAuthorities: &tls_pb.X509CertificateAuthorities_Inline{
+							Inline: string(ca1PEM),
+						},
+					},
+				},
+			}, dependenciesGroup)
+			require.NoError(t, err)
+			require.Error(t, get(defaultRT, spiffe1Srv.URL))
+
+			// With skip_hostname_verification + SPIFFE URI expression, matching cert succeeds and wrong URI/CA fails.
+			spiffeRT, err := http_client.NewRoundTripperFromConfiguration(&http_client_pb.Configuration{
+				Tls: &tls_pb.ClientConfiguration{
+					ServerCertificateAuthorities: &tls_pb.X509CertificateAuthorities{
+						CertificateAuthorities: &tls_pb.X509CertificateAuthorities_Inline{
+							Inline: string(ca1PEM),
+						},
+					},
+					ServerCertificateValidation: &tls_pb.ServerCertificateValidation{
+						SkipHostnameVerification: true,
+						ValidationJmespathExpression: &jmespath_pb.Expression{
+							Expression: `contains(uris, 'spiffe://example.svc.id.goog/ns/buildbarn/sa/bb-storage')`,
+						},
+					},
+				},
+			}, dependenciesGroup)
+			require.NoError(t, err)
+			require.NoError(t, get(spiffeRT, spiffe1Srv.URL))
+			require.Error(t, get(spiffeRT, wrongURISrv.URL))
+
+			return nil
+		})
+		require.NoError(t, err)
+	})
+
+	t.Run("HostnameAndJMESPathBothEnforced", func(t *testing.T) {
+		err := program.RunLocal(context.Background(), func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
+			strictRT, err := http_client.NewRoundTripperFromConfiguration(&http_client_pb.Configuration{
+				Tls: &tls_pb.ClientConfiguration{
+					ServerName: "storage.example.com",
+					ServerCertificateAuthorities: &tls_pb.X509CertificateAuthorities{
+						CertificateAuthorities: &tls_pb.X509CertificateAuthorities_Inline{
+							Inline: string(ca2PEM),
+						},
+					},
+					ServerCertificateValidation: &tls_pb.ServerCertificateValidation{
+						SkipHostnameVerification: false,
+						ValidationJmespathExpression: &jmespath_pb.Expression{
+							Expression: `contains(uris, 'spiffe://example.svc.id.goog/ns/buildbarn/sa/bb-storage')`,
+						},
+					},
+				},
+			}, dependenciesGroup)
+			require.NoError(t, err)
+			require.NoError(t, get(strictRT, dnsAndSpiffeSrv.URL))
+
+			wrongHostRT, err := http_client.NewRoundTripperFromConfiguration(&http_client_pb.Configuration{
+				Tls: &tls_pb.ClientConfiguration{
+					ServerName: "other.example.com",
+					ServerCertificateAuthorities: &tls_pb.X509CertificateAuthorities{
+						CertificateAuthorities: &tls_pb.X509CertificateAuthorities_Inline{
+							Inline: string(ca2PEM),
+						},
+					},
+					ServerCertificateValidation: &tls_pb.ServerCertificateValidation{
+						SkipHostnameVerification: false,
+						ValidationJmespathExpression: &jmespath_pb.Expression{
+							Expression: `contains(uris, 'spiffe://example.svc.id.goog/ns/buildbarn/sa/bb-storage')`,
+						},
+					},
+				},
+			}, dependenciesGroup)
+			require.NoError(t, err)
+			require.Error(t, get(wrongHostRT, dnsAndSpiffeSrv.URL))
+
+			wrongURIRT, err := http_client.NewRoundTripperFromConfiguration(&http_client_pb.Configuration{
+				Tls: &tls_pb.ClientConfiguration{
+					ServerName: "storage.example.com",
+					ServerCertificateAuthorities: &tls_pb.X509CertificateAuthorities{
+						CertificateAuthorities: &tls_pb.X509CertificateAuthorities_Inline{
+							Inline: string(ca2PEM),
+						},
+					},
+					ServerCertificateValidation: &tls_pb.ServerCertificateValidation{
+						SkipHostnameVerification: false,
+						ValidationJmespathExpression: &jmespath_pb.Expression{
+							Expression: `contains(uris, 'spiffe://example.svc.id.goog/ns/buildbarn/sa/wrong')`,
+						},
+					},
+				},
+			}, dependenciesGroup)
+			require.NoError(t, err)
+			require.Error(t, get(wrongURIRT, dnsAndSpiffeSrv.URL))
+
+			return nil
+		})
+		require.NoError(t, err)
+	})
 }

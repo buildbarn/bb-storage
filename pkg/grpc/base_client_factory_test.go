@@ -11,6 +11,7 @@ import (
 	"encoding/pem"
 	"math/big"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	bb_grpc "github.com/buildbarn/bb-storage/pkg/grpc"
 	"github.com/buildbarn/bb-storage/pkg/program"
 	grpc_pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/grpc"
+	jmespath_pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/jmespath"
 	tls_pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/tls"
 	"github.com/buildbarn/bb-storage/pkg/testutil"
 	"github.com/stretchr/testify/require"
@@ -31,7 +33,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-func generateTestServerCAAndCert(t *testing.T, commonName, dnsName string, ip net.IP) ([]byte, tls.Certificate) {
+func generateTestServerCAAndCertWithSANs(t *testing.T, commonName string, dnsNames []string, ipAddresses []net.IP, rawURIs []string) ([]byte, tls.Certificate) {
 	t.Helper()
 
 	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -53,6 +55,13 @@ func generateTestServerCAAndCert(t *testing.T, commonName, dnsName string, ip ne
 	require.NoError(t, err)
 	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})
 
+	var uris []*url.URL
+	for _, rawURI := range rawURIs {
+		u, err := url.Parse(rawURI)
+		require.NoError(t, err)
+		uris = append(uris, u)
+	}
+
 	serverKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	serverTemplate := &x509.Certificate{
@@ -62,12 +71,9 @@ func generateTestServerCAAndCert(t *testing.T, commonName, dnsName string, ip ne
 		NotAfter:     now.Add(24 * time.Hour),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-	}
-	if dnsName != "" {
-		serverTemplate.DNSNames = []string{dnsName}
-	}
-	if ip != nil {
-		serverTemplate.IPAddresses = []net.IP{ip}
+		DNSNames:     dnsNames,
+		IPAddresses:  ipAddresses,
+		URIs:         uris,
 	}
 	serverDER, err := x509.CreateCertificate(rand.Reader, serverTemplate, caCert, &serverKey.PublicKey, caKey)
 	require.NoError(t, err)
@@ -105,20 +111,21 @@ func startHealthGRPCServer(t *testing.T, serverCert tls.Certificate) string {
 	return ln.Addr().String()
 }
 
-func TestBaseClientFactoryServerCAs(t *testing.T) {
-	ca1PEM, server1Cert := generateTestServerCAAndCert(t, "server1", "grpc.example.com", net.ParseIP("127.0.0.1"))
-	caWrongIPPEM, serverWrongIPCert := generateTestServerCAAndCert(t, "server-wrong-ip", "", net.ParseIP("127.0.0.2"))
-
-	checkHealth := func(conn grpc.ClientConnInterface) error {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		resp, err := grpc_health_v1.NewHealthClient(conn).Check(ctx, &grpc_health_v1.HealthCheckRequest{})
-		if err != nil {
-			return err
-		}
-		require.Equal(t, grpc_health_v1.HealthCheckResponse_SERVING, resp.Status)
-		return nil
+func checkGRPCHealth(t *testing.T, conn grpc.ClientConnInterface) error {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	resp, err := grpc_health_v1.NewHealthClient(conn).Check(ctx, &grpc_health_v1.HealthCheckRequest{})
+	if err != nil {
+		return err
 	}
+	require.Equal(t, grpc_health_v1.HealthCheckResponse_SERVING, resp.Status)
+	return nil
+}
+
+func TestBaseClientFactoryServerCAs(t *testing.T) {
+	ca1PEM, server1Cert := generateTestServerCAAndCertWithSANs(t, "server1", []string{"grpc.example.com"}, []net.IP{net.ParseIP("127.0.0.1")}, nil)
+	caWrongIPPEM, serverWrongIPCert := generateTestServerCAAndCertWithSANs(t, "server-wrong-ip", nil, []net.IP{net.ParseIP("127.0.0.2")}, nil)
 
 	t.Run("UnsetServerCAOneof", func(t *testing.T) {
 		factory := bb_grpc.NewBaseClientFactory(bb_grpc.BaseClientDialer, nil, nil, nil)
@@ -158,7 +165,7 @@ func TestBaseClientFactoryServerCAs(t *testing.T) {
 			)
 			require.NoError(t, err)
 			defer conn.(*grpc.ClientConn).Close()
-			require.NoError(t, checkHealth(conn))
+			require.NoError(t, checkGRPCHealth(t, conn))
 			return nil
 		})
 		require.NoError(t, err)
@@ -187,7 +194,7 @@ func TestBaseClientFactoryServerCAs(t *testing.T) {
 			)
 			require.NoError(t, err)
 			defer conn.(*grpc.ClientConn).Close()
-			require.NoError(t, checkHealth(conn))
+			require.NoError(t, checkGRPCHealth(t, conn))
 			return nil
 		})
 		require.NoError(t, err)
@@ -215,7 +222,196 @@ func TestBaseClientFactoryServerCAs(t *testing.T) {
 			)
 			require.NoError(t, err)
 			defer conn.(*grpc.ClientConn).Close()
-			require.Error(t, checkHealth(conn))
+			require.Error(t, checkGRPCHealth(t, conn))
+			return nil
+		})
+		require.NoError(t, err)
+	})
+}
+
+func TestBaseClientFactoryServerCertificateValidation(t *testing.T) {
+	const expectedSPIFFE = "spiffe://example.svc.id.goog/ns/buildbarn/sa/bb-storage"
+	const wrongSPIFFE = "spiffe://example.svc.id.goog/ns/buildbarn/sa/other"
+
+	ca1PEM, spiffe1Cert := generateTestServerCAAndCertWithSANs(t, "spiffe1", nil, nil, []string{expectedSPIFFE})
+	_, wrongURICert := generateTestServerCAAndCertWithSANs(t, "spiffe-wrong", nil, nil, []string{wrongSPIFFE})
+	ca2PEM, dnsAndSpiffeCert := generateTestServerCAAndCertWithSANs(t, "dns-spiffe", []string{"grpc.example.com"}, []net.IP{net.ParseIP("127.0.0.1")}, []string{expectedSPIFFE})
+
+	spiffe1Addr := startHealthGRPCServer(t, spiffe1Cert)
+	wrongURIAddr := startHealthGRPCServer(t, wrongURICert)
+	dnsAndSpiffeAddr := startHealthGRPCServer(t, dnsAndSpiffeCert)
+
+	factory := bb_grpc.NewBaseClientFactory(bb_grpc.BaseClientDialer, nil, nil, nil)
+
+	t.Run("RejectSkipHostnameWithoutExpression", func(t *testing.T) {
+		err := program.RunLocal(context.Background(), func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
+			_, err := factory.NewClientFromConfiguration(
+				&grpc_pb.ClientConfiguration{
+					Address: spiffe1Addr,
+					Tls: &tls_pb.ClientConfiguration{
+						ServerCertificateValidation: &tls_pb.ServerCertificateValidation{
+							SkipHostnameVerification: true,
+						},
+					},
+				},
+				dependenciesGroup,
+			)
+			testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Failed to create TLS configuration: Failed to create server certificate verifier: Cannot skip hostname verification without specifying a validation JMESPath expression"), err)
+			return nil
+		})
+		require.NoError(t, err)
+	})
+
+	t.Run("SPIFFEOnlyServerCertWithFileCA", func(t *testing.T) {
+		caFile := filepath.Join(t.TempDir(), "ca.pem")
+		require.NoError(t, os.WriteFile(caFile, ca1PEM, 0o600))
+
+		err := program.RunLocal(context.Background(), func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
+			// Default verification rejects SPIFFE-only cert (no DNS/IP SANs).
+			defaultConn, err := factory.NewClientFromConfiguration(
+				&grpc_pb.ClientConfiguration{
+					Address: spiffe1Addr,
+					Tls: &tls_pb.ClientConfiguration{
+						ServerCertificateAuthorities: &tls_pb.X509CertificateAuthorities{
+							CertificateAuthorities: &tls_pb.X509CertificateAuthorities_File{
+								File: caFile,
+							},
+						},
+					},
+				},
+				dependenciesGroup,
+			)
+			require.NoError(t, err)
+			defer defaultConn.(*grpc.ClientConn).Close()
+			require.Error(t, checkGRPCHealth(t, defaultConn))
+
+			// Custom SPIFFE validation accepts matching SPIFFE cert.
+			okConn, err := factory.NewClientFromConfiguration(
+				&grpc_pb.ClientConfiguration{
+					Address: spiffe1Addr,
+					Tls: &tls_pb.ClientConfiguration{
+						ServerCertificateAuthorities: &tls_pb.X509CertificateAuthorities{
+							CertificateAuthorities: &tls_pb.X509CertificateAuthorities_File{
+								File: caFile,
+							},
+						},
+						ServerCertificateValidation: &tls_pb.ServerCertificateValidation{
+							SkipHostnameVerification: true,
+							ValidationJmespathExpression: &jmespath_pb.Expression{
+								Expression: `contains(uris, 'spiffe://example.svc.id.goog/ns/buildbarn/sa/bb-storage')`,
+							},
+						},
+					},
+				},
+				dependenciesGroup,
+			)
+			require.NoError(t, err)
+			defer okConn.(*grpc.ClientConn).Close()
+			require.NoError(t, checkGRPCHealth(t, okConn))
+
+			// Custom SPIFFE validation rejects wrong URI/CA.
+			badConn, err := factory.NewClientFromConfiguration(
+				&grpc_pb.ClientConfiguration{
+					Address: wrongURIAddr,
+					Tls: &tls_pb.ClientConfiguration{
+						ServerCertificateAuthorities: &tls_pb.X509CertificateAuthorities{
+							CertificateAuthorities: &tls_pb.X509CertificateAuthorities_File{
+								File: caFile,
+							},
+						},
+						ServerCertificateValidation: &tls_pb.ServerCertificateValidation{
+							SkipHostnameVerification: true,
+							ValidationJmespathExpression: &jmespath_pb.Expression{
+								Expression: `contains(uris, 'spiffe://example.svc.id.goog/ns/buildbarn/sa/bb-storage')`,
+							},
+						},
+					},
+				},
+				dependenciesGroup,
+			)
+			require.NoError(t, err)
+			defer badConn.(*grpc.ClientConn).Close()
+			require.Error(t, checkGRPCHealth(t, badConn))
+
+			return nil
+		})
+		require.NoError(t, err)
+	})
+
+	t.Run("HostnameAndJMESPathBothEnforced", func(t *testing.T) {
+		err := program.RunLocal(context.Background(), func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
+			okConn, err := factory.NewClientFromConfiguration(
+				&grpc_pb.ClientConfiguration{
+					Address: dnsAndSpiffeAddr,
+					Tls: &tls_pb.ClientConfiguration{
+						ServerName: "grpc.example.com",
+						ServerCertificateAuthorities: &tls_pb.X509CertificateAuthorities{
+							CertificateAuthorities: &tls_pb.X509CertificateAuthorities_Inline{
+								Inline: string(ca2PEM),
+							},
+						},
+						ServerCertificateValidation: &tls_pb.ServerCertificateValidation{
+							SkipHostnameVerification: false,
+							ValidationJmespathExpression: &jmespath_pb.Expression{
+								Expression: `contains(uris, 'spiffe://example.svc.id.goog/ns/buildbarn/sa/bb-storage')`,
+							},
+						},
+					},
+				},
+				dependenciesGroup,
+			)
+			require.NoError(t, err)
+			defer okConn.(*grpc.ClientConn).Close()
+			require.NoError(t, checkGRPCHealth(t, okConn))
+
+			wrongHostConn, err := factory.NewClientFromConfiguration(
+				&grpc_pb.ClientConfiguration{
+					Address: dnsAndSpiffeAddr,
+					Tls: &tls_pb.ClientConfiguration{
+						ServerName: "other.example.com",
+						ServerCertificateAuthorities: &tls_pb.X509CertificateAuthorities{
+							CertificateAuthorities: &tls_pb.X509CertificateAuthorities_Inline{
+								Inline: string(ca2PEM),
+							},
+						},
+						ServerCertificateValidation: &tls_pb.ServerCertificateValidation{
+							SkipHostnameVerification: false,
+							ValidationJmespathExpression: &jmespath_pb.Expression{
+								Expression: `contains(uris, 'spiffe://example.svc.id.goog/ns/buildbarn/sa/bb-storage')`,
+							},
+						},
+					},
+				},
+				dependenciesGroup,
+			)
+			require.NoError(t, err)
+			defer wrongHostConn.(*grpc.ClientConn).Close()
+			require.Error(t, checkGRPCHealth(t, wrongHostConn))
+
+			wrongURIConn, err := factory.NewClientFromConfiguration(
+				&grpc_pb.ClientConfiguration{
+					Address: dnsAndSpiffeAddr,
+					Tls: &tls_pb.ClientConfiguration{
+						ServerName: "grpc.example.com",
+						ServerCertificateAuthorities: &tls_pb.X509CertificateAuthorities{
+							CertificateAuthorities: &tls_pb.X509CertificateAuthorities_Inline{
+								Inline: string(ca2PEM),
+							},
+						},
+						ServerCertificateValidation: &tls_pb.ServerCertificateValidation{
+							SkipHostnameVerification: false,
+							ValidationJmespathExpression: &jmespath_pb.Expression{
+								Expression: `contains(uris, 'spiffe://example.svc.id.goog/ns/buildbarn/sa/wrong')`,
+							},
+						},
+					},
+				},
+				dependenciesGroup,
+			)
+			require.NoError(t, err)
+			defer wrongURIConn.(*grpc.ClientConn).Close()
+			require.Error(t, checkGRPCHealth(t, wrongURIConn))
+
 			return nil
 		})
 		require.NoError(t, err)

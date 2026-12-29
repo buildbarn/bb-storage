@@ -14,6 +14,7 @@ import (
 	configuration "github.com/buildbarn/bb-storage/pkg/proto/configuration/grpc"
 	http_configuration "github.com/buildbarn/bb-storage/pkg/proto/configuration/http/client"
 	"github.com/buildbarn/bb-storage/pkg/util"
+	bb_x509 "github.com/buildbarn/bb-storage/pkg/x509"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -49,7 +50,7 @@ func NewBaseClientFactory(
 	}
 }
 
-func newClientDialOptionsFromTLSConfig(tlsConfig *tls.Config, rootCAs util.CertPoolProvider) ([]grpc.DialOption, error) {
+func newClientDialOptionsFromTLSConfig(tlsConfig *tls.Config, rootCAs util.CertPoolProvider, serverCertVerifier *bb_x509.ServerCertificateVerifier) ([]grpc.DialOption, error) {
 	if tlsConfig == nil {
 		return []grpc.DialOption{grpc.WithInsecure()}, nil
 	}
@@ -70,6 +71,17 @@ func newClientDialOptionsFromTLSConfig(tlsConfig *tls.Config, rootCAs util.CertP
 			GetIdentityCertificatesForClient: tlsConfig.GetClientCertificate,
 		},
 		RootOptions: rootOptions,
+	}
+	if serverCertVerifier != nil {
+		if serverCertVerifier.SkipHostnameVerification() {
+			opts.VerificationType = advancedtls.CertVerification
+		}
+		opts.AdditionalPeerVerification = func(params *advancedtls.HandshakeVerificationInfo) (*advancedtls.PostHandshakeVerificationResults, error) {
+			if err := serverCertVerifier.VerifyServerCertificate(params.Leaf); err != nil {
+				return nil, err
+			}
+			return &advancedtls.PostHandshakeVerificationResults{}, nil
+		}
 	}
 	// advancedtls checks MinTLSVersion > MaxTLSVersion before applying
 	// defaults:
@@ -109,15 +121,11 @@ func (cf baseClientFactory) NewClientFromConfiguration(config *configuration.Cli
 	}
 
 	// Optional: TLS.
-	tlsConfig, rootCAs, err := util.NewTLSConfigFromClientConfiguration(config.Tls, clock.SystemClock, func(r func(context.Context) error) {
-		group.Go(func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
-			return r(ctx)
-		})
-	})
+	tlsConfig, rootCAs, serverCertVerifier, err := bb_x509.NewTLSConfigFromClientConfiguration(config.Tls, group, clock.SystemClock)
 	if err != nil {
 		return nil, util.StatusWrap(err, "Failed to create TLS configuration")
 	}
-	tlsDialOpts, err := newClientDialOptionsFromTLSConfig(tlsConfig, rootCAs)
+	tlsDialOpts, err := newClientDialOptionsFromTLSConfig(tlsConfig, rootCAs, serverCertVerifier)
 	if err != nil {
 		return nil, util.StatusWrap(err, "Failed to convert TLS configuration")
 	}

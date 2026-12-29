@@ -1,7 +1,6 @@
 package client
 
 import (
-	"context"
 	"net"
 	"net/http"
 	"net/url"
@@ -11,16 +10,13 @@ import (
 	"github.com/buildbarn/bb-storage/pkg/program"
 	pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/http/client"
 	"github.com/buildbarn/bb-storage/pkg/util"
+	bb_x509 "github.com/buildbarn/bb-storage/pkg/x509"
 )
 
 // NewRoundTripperFromConfiguration makes a new HTTP RoundTripper on
 // parameters provided in a configuration file.
 func NewRoundTripperFromConfiguration(configuration *pb.Configuration, group program.Group) (http.RoundTripper, error) {
-	tlsConfig, rootCAs, err := util.NewTLSConfigFromClientConfiguration(configuration.GetTls(), clock.SystemClock, func(r func(context.Context) error) {
-		group.Go(func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
-			return r(ctx)
-		})
-	})
+	tlsConfig, rootCAs, _, err := bb_x509.NewTLSConfigFromClientConfiguration(configuration.GetTls(), group, clock.SystemClock)
 	if err != nil {
 		return nil, err
 	}

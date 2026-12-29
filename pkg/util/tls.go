@@ -154,10 +154,17 @@ func registerTLSCertificate(tlsKeyPair *pb.X509KeyPair, certificateUsage string)
 // When file-based server certificate authorities are configured,
 // runBackground is invoked to periodically reload the CA bundle from
 // disk. The returned *tls.Config has RootCAs initialized to the current
-// pool and leaves standard library certificate verification enabled.
-// Callers that need live rotation on subsequent connections should
-// obtain updated pools from the returned CertPoolProvider.
-func NewTLSConfigFromClientConfiguration(configuration *pb.ClientConfiguration, clock clock.Clock, runBackground func(func(context.Context) error)) (*tls.Config, CertPoolProvider, error) {
+// pool and leaves standard library certificate verification enabled
+// unless server_certificate_validation.skip_hostname_verification is
+// explicitly set. Callers that need live rotation on subsequent
+// connections should obtain updated pools from the returned
+// CertPoolProvider.
+func NewTLSConfigFromClientConfiguration(
+	configuration *pb.ClientConfiguration,
+	clock clock.Clock,
+	runBackground func(func(context.Context) error),
+	additionalPeerVerifier func(*x509.Certificate) error,
+) (*tls.Config, CertPoolProvider, error) {
 	tlsPrometheusMetrics.Do(func() {
 		prometheus.MustRegister(tlsCertificateNotAfterTimeSeconds)
 		prometheus.MustRegister(tlsCertificateNotBeforeTimeSeconds)
@@ -165,6 +172,17 @@ func NewTLSConfigFromClientConfiguration(configuration *pb.ClientConfiguration, 
 
 	if configuration == nil {
 		return nil, nil, nil
+	}
+
+	skipHostnameVerification := false
+	if validation := configuration.ServerCertificateValidation; validation != nil {
+		skipHostnameVerification = validation.SkipHostnameVerification
+		if skipHostnameVerification && validation.ValidationJmespathExpression == nil {
+			return nil, nil, status.Error(codes.InvalidArgument, "Cannot skip hostname verification without specifying a validation JMESPath expression")
+		}
+		if validation.ValidationJmespathExpression != nil && additionalPeerVerifier == nil {
+			return nil, nil, status.Error(codes.InvalidArgument, "Server certificate validation JMESPath expression requires a peer verifier")
+		}
 	}
 
 	tlsConfig, err := getBaseTLSConfig(configuration.CipherSuites)
@@ -194,6 +212,34 @@ func NewTLSConfigFromClientConfiguration(configuration *pb.ClientConfiguration, 
 		rootCAs = NewStaticCertPoolProvider(nil)
 	}
 	tlsConfig.RootCAs = rootCAs.GetCertPool()
+
+	if skipHostnameVerification {
+		tlsConfig.InsecureSkipVerify = true
+		tlsConfig.VerifyConnection = func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 {
+				return errors.New("tls: server sent no certificates")
+			}
+			opts := x509.VerifyOptions{
+				Roots:         rootCAs.GetCertPool(),
+				Intermediates: x509.NewCertPool(),
+				KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+			}
+			for _, cert := range cs.PeerCertificates[1:] {
+				opts.Intermediates.AddCert(cert)
+			}
+			if _, err := cs.PeerCertificates[0].Verify(opts); err != nil {
+				return err
+			}
+			return additionalPeerVerifier(cs.PeerCertificates[0])
+		}
+	} else if additionalPeerVerifier != nil {
+		tlsConfig.VerifyConnection = func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 {
+				return errors.New("tls: server sent no certificates")
+			}
+			return additionalPeerVerifier(cs.PeerCertificates[0])
+		}
+	}
 
 	return tlsConfig, rootCAs, nil
 }

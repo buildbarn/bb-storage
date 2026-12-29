@@ -7,7 +7,10 @@ proto_library(
     srcs = ["tls.proto"],
     import_prefix = "github.com/buildbarn/bb-storage",
     visibility = ["//visibility:public"],
-    deps = ["@protobuf//:duration_proto"],
+    deps = [
+        "//pkg/proto/configuration/jmespath:jmespath_proto",
+        "@protobuf//:duration_proto",
+    ],
 )
 
 go_proto_library(
@@ -15,6 +18,7 @@ go_proto_library(
     importpath = "github.com/buildbarn/bb-storage/pkg/proto/configuration/tls",
     proto = ":tls_proto",
     visibility = ["//visibility:public"],
+    deps = ["//pkg/proto/configuration/jmespath"],
 )
 
 go_library(

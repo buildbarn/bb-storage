@@ -48,6 +48,7 @@ go_test(
         ":util",
         "//internal/mock",
         "//pkg/program",
+        "//pkg/proto/configuration/jmespath",
         "//pkg/proto/configuration/tls",
         "//pkg/testutil",
         "@com_github_prometheus_client_golang//prometheus",
