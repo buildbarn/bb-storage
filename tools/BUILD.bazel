@@ -4,11 +4,6 @@ load("@aspect_bazel_lib//lib:expand_template.bzl", "expand_template")
 load("@rules_img//img:signing.bzl", "signing_config")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 
-exports_files(
-    ["bazel_version_check.bzl"],
-    visibility = ["//visibility:public"],
-)
-
 # When built with --stamp, creates a non-deterministic output file for pushing images to a remote registry.
 # With --nostamp, produces a deterministic output so dependents get cache hits.
 expand_template(

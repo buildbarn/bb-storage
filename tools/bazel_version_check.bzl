@@ -18,7 +18,7 @@ printf 'Bazel version validated: %s\\n' \"$actual\" > \"$3\"
         mnemonic = "ValidateBazelVersion",
         progress_message = "Validating Bazel version against bb-storage's .bazelversion",
     )
-    return DefaultInfo(files = depset([output]))
+    return OutputGroupInfo(_validation = depset([output]))
 
 bazel_version_check = rule(
     implementation = _bazel_version_check_impl,
