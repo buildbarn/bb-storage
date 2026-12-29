@@ -1,7 +1,7 @@
 package x509
 
 import (
-	"crypto/x509"
+	"context"
 
 	"github.com/buildbarn/bb-storage/pkg/clock"
 	"github.com/buildbarn/bb-storage/pkg/jmespath"
@@ -17,10 +17,19 @@ import (
 // client certificate verifier based on options provided in a
 // configuration file.
 func NewClientCertificateVerifierFromConfiguration(configuration *pb.ClientCertificateVerifierConfiguration, group program.Group) (*ClientCertificateVerifier, error) {
-	clientCAs := x509.NewCertPool()
-	if !clientCAs.AppendCertsFromPEM([]byte(configuration.ClientCertificateAuthorities)) {
-		return nil, status.Error(codes.InvalidArgument, "Failed to parse client certificate authorities")
+	if configuration == nil {
+		return nil, status.Error(codes.InvalidArgument, "No client certificate verifier configuration provided")
 	}
+
+	clientCAs, err := util.NewCertPoolProviderFromConfiguration(configuration.ClientCertificateAuthorities, "client", clock.SystemClock, func(r func(context.Context) error) {
+		group.Go(func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
+			return r(ctx)
+		})
+	})
+	if err != nil {
+		return nil, util.StatusWrapWithCode(err, codes.InvalidArgument, "Failed to configure client certificate authorities")
+	}
+
 	validator, err := jmespath.NewExpressionFromConfiguration(configuration.ValidationJmespathExpression, group, clock.SystemClock)
 	if err != nil {
 		return nil, util.StatusWrap(err, "Failed to compile validation JMESPath expression")
@@ -29,6 +38,7 @@ func NewClientCertificateVerifierFromConfiguration(configuration *pb.ClientCerti
 	if err != nil {
 		return nil, util.StatusWrap(err, "Failed to compile metadata extraction JMESPath expression")
 	}
+
 	return NewClientCertificateVerifier(
 		clientCAs,
 		clock.SystemClock,

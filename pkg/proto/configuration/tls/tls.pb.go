@@ -23,11 +23,11 @@ const (
 )
 
 type ClientConfiguration struct {
-	state                        protoimpl.MessageState `protogen:"open.v1"`
-	ServerCertificateAuthorities string                 `protobuf:"bytes,1,opt,name=server_certificate_authorities,json=serverCertificateAuthorities,proto3" json:"server_certificate_authorities,omitempty"`
-	CipherSuites                 []string               `protobuf:"bytes,4,rep,name=cipher_suites,json=cipherSuites,proto3" json:"cipher_suites,omitempty"`
-	ServerName                   string                 `protobuf:"bytes,5,opt,name=server_name,json=serverName,proto3" json:"server_name,omitempty"`
-	ClientKeyPair                *X509KeyPair           `protobuf:"bytes,6,opt,name=client_key_pair,json=clientKeyPair,proto3" json:"client_key_pair,omitempty"`
+	state                        protoimpl.MessageState      `protogen:"open.v1"`
+	CipherSuites                 []string                    `protobuf:"bytes,4,rep,name=cipher_suites,json=cipherSuites,proto3" json:"cipher_suites,omitempty"`
+	ServerName                   string                      `protobuf:"bytes,5,opt,name=server_name,json=serverName,proto3" json:"server_name,omitempty"`
+	ClientKeyPair                *X509KeyPair                `protobuf:"bytes,6,opt,name=client_key_pair,json=clientKeyPair,proto3" json:"client_key_pair,omitempty"`
+	ServerCertificateAuthorities *X509CertificateAuthorities `protobuf:"bytes,7,opt,name=server_certificate_authorities,json=serverCertificateAuthorities,proto3" json:"server_certificate_authorities,omitempty"`
 	unknownFields                protoimpl.UnknownFields
 	sizeCache                    protoimpl.SizeCache
 }
@@ -62,13 +62,6 @@ func (*ClientConfiguration) Descriptor() ([]byte, []int) {
 	return file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_rawDescGZIP(), []int{0}
 }
 
-func (x *ClientConfiguration) GetServerCertificateAuthorities() string {
-	if x != nil {
-		return x.ServerCertificateAuthorities
-	}
-	return ""
-}
-
 func (x *ClientConfiguration) GetCipherSuites() []string {
 	if x != nil {
 		return x.CipherSuites
@@ -86,6 +79,13 @@ func (x *ClientConfiguration) GetServerName() string {
 func (x *ClientConfiguration) GetClientKeyPair() *X509KeyPair {
 	if x != nil {
 		return x.ClientKeyPair
+	}
+	return nil
+}
+
+func (x *ClientConfiguration) GetServerCertificateAuthorities() *X509CertificateAuthorities {
+	if x != nil {
+		return x.ServerCertificateAuthorities
 	}
 	return nil
 }
@@ -224,6 +224,88 @@ func (*X509KeyPair_Inline_) isX509KeyPair_KeyPair() {}
 
 func (*X509KeyPair_Files_) isX509KeyPair_KeyPair() {}
 
+type X509CertificateAuthorities struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to CertificateAuthorities:
+	//
+	//	*X509CertificateAuthorities_Inline
+	//	*X509CertificateAuthorities_File
+	CertificateAuthorities isX509CertificateAuthorities_CertificateAuthorities `protobuf_oneof:"certificate_authorities"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *X509CertificateAuthorities) Reset() {
+	*x = X509CertificateAuthorities{}
+	mi := &file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *X509CertificateAuthorities) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*X509CertificateAuthorities) ProtoMessage() {}
+
+func (x *X509CertificateAuthorities) ProtoReflect() protoreflect.Message {
+	mi := &file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use X509CertificateAuthorities.ProtoReflect.Descriptor instead.
+func (*X509CertificateAuthorities) Descriptor() ([]byte, []int) {
+	return file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *X509CertificateAuthorities) GetCertificateAuthorities() isX509CertificateAuthorities_CertificateAuthorities {
+	if x != nil {
+		return x.CertificateAuthorities
+	}
+	return nil
+}
+
+func (x *X509CertificateAuthorities) GetInline() string {
+	if x != nil {
+		if x, ok := x.CertificateAuthorities.(*X509CertificateAuthorities_Inline); ok {
+			return x.Inline
+		}
+	}
+	return ""
+}
+
+func (x *X509CertificateAuthorities) GetFile() string {
+	if x != nil {
+		if x, ok := x.CertificateAuthorities.(*X509CertificateAuthorities_File); ok {
+			return x.File
+		}
+	}
+	return ""
+}
+
+type isX509CertificateAuthorities_CertificateAuthorities interface {
+	isX509CertificateAuthorities_CertificateAuthorities()
+}
+
+type X509CertificateAuthorities_Inline struct {
+	Inline string `protobuf:"bytes,1,opt,name=inline,proto3,oneof"`
+}
+
+type X509CertificateAuthorities_File struct {
+	File string `protobuf:"bytes,2,opt,name=file,proto3,oneof"`
+}
+
+func (*X509CertificateAuthorities_Inline) isX509CertificateAuthorities_CertificateAuthorities() {}
+
+func (*X509CertificateAuthorities_File) isX509CertificateAuthorities_CertificateAuthorities() {}
+
 type X509KeyPair_Inline struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Certificate   string                 `protobuf:"bytes,1,opt,name=certificate,proto3" json:"certificate,omitempty"`
@@ -234,7 +316,7 @@ type X509KeyPair_Inline struct {
 
 func (x *X509KeyPair_Inline) Reset() {
 	*x = X509KeyPair_Inline{}
-	mi := &file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_msgTypes[3]
+	mi := &file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -246,7 +328,7 @@ func (x *X509KeyPair_Inline) String() string {
 func (*X509KeyPair_Inline) ProtoMessage() {}
 
 func (x *X509KeyPair_Inline) ProtoReflect() protoreflect.Message {
-	mi := &file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_msgTypes[3]
+	mi := &file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -287,7 +369,7 @@ type X509KeyPair_Files struct {
 
 func (x *X509KeyPair_Files) Reset() {
 	*x = X509KeyPair_Files{}
-	mi := &file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_msgTypes[4]
+	mi := &file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -299,7 +381,7 @@ func (x *X509KeyPair_Files) String() string {
 func (*X509KeyPair_Files) ProtoMessage() {}
 
 func (x *X509KeyPair_Files) ProtoReflect() protoreflect.Message {
-	mi := &file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_msgTypes[4]
+	mi := &file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -340,13 +422,13 @@ var File_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto p
 
 const file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_rawDesc = "" +
 	"\n" +
-	"Egithub.com/buildbarn/bb-storage/pkg/proto/configuration/tls/tls.proto\x12\x1bbuildbarn.configuration.tls\x1a\x1egoogle/protobuf/duration.proto\"\xff\x01\n" +
-	"\x13ClientConfiguration\x12D\n" +
-	"\x1eserver_certificate_authorities\x18\x01 \x01(\tR\x1cserverCertificateAuthorities\x12#\n" +
+	"Egithub.com/buildbarn/bb-storage/pkg/proto/configuration/tls/tls.proto\x12\x1bbuildbarn.configuration.tls\x1a\x1egoogle/protobuf/duration.proto\"\xbe\x02\n" +
+	"\x13ClientConfiguration\x12#\n" +
 	"\rcipher_suites\x18\x04 \x03(\tR\fcipherSuites\x12\x1f\n" +
 	"\vserver_name\x18\x05 \x01(\tR\n" +
 	"serverName\x12P\n" +
-	"\x0fclient_key_pair\x18\x06 \x01(\v2(.buildbarn.configuration.tls.X509KeyPairR\rclientKeyPairJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04\"\x98\x01\n" +
+	"\x0fclient_key_pair\x18\x06 \x01(\v2(.buildbarn.configuration.tls.X509KeyPairR\rclientKeyPair\x12}\n" +
+	"\x1eserver_certificate_authorities\x18\a \x01(\v27.buildbarn.configuration.tls.X509CertificateAuthoritiesR\x1cserverCertificateAuthoritiesJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03J\x04\b\x03\x10\x04\"\x98\x01\n" +
 	"\x13ServerConfiguration\x12#\n" +
 	"\rcipher_suites\x18\x03 \x03(\tR\fcipherSuites\x12P\n" +
 	"\x0fserver_key_pair\x18\x04 \x01(\v2(.buildbarn.configuration.tls.X509KeyPairR\rserverKeyPairJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03\"\x9e\x03\n" +
@@ -362,7 +444,11 @@ const file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto
 	"\x10private_key_path\x18\x02 \x01(\tR\x0eprivateKeyPath\x12D\n" +
 	"\x10refresh_interval\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x0frefreshIntervalB\n" +
 	"\n" +
-	"\bkey_pairB=Z;github.com/buildbarn/bb-storage/pkg/proto/configuration/tlsb\x06proto3"
+	"\bkey_pair\"g\n" +
+	"\x1aX509CertificateAuthorities\x12\x18\n" +
+	"\x06inline\x18\x01 \x01(\tH\x00R\x06inline\x12\x14\n" +
+	"\x04file\x18\x02 \x01(\tH\x00R\x04fileB\x19\n" +
+	"\x17certificate_authoritiesB=Z;github.com/buildbarn/bb-storage/pkg/proto/configuration/tlsb\x06proto3"
 
 var (
 	file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_rawDescOnce sync.Once
@@ -376,26 +462,28 @@ func file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_
 	return file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_rawDescData
 }
 
-var file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_goTypes = []any{
-	(*ClientConfiguration)(nil), // 0: buildbarn.configuration.tls.ClientConfiguration
-	(*ServerConfiguration)(nil), // 1: buildbarn.configuration.tls.ServerConfiguration
-	(*X509KeyPair)(nil),         // 2: buildbarn.configuration.tls.X509KeyPair
-	(*X509KeyPair_Inline)(nil),  // 3: buildbarn.configuration.tls.X509KeyPair.Inline
-	(*X509KeyPair_Files)(nil),   // 4: buildbarn.configuration.tls.X509KeyPair.Files
-	(*durationpb.Duration)(nil), // 5: google.protobuf.Duration
+	(*ClientConfiguration)(nil),        // 0: buildbarn.configuration.tls.ClientConfiguration
+	(*ServerConfiguration)(nil),        // 1: buildbarn.configuration.tls.ServerConfiguration
+	(*X509KeyPair)(nil),                // 2: buildbarn.configuration.tls.X509KeyPair
+	(*X509CertificateAuthorities)(nil), // 3: buildbarn.configuration.tls.X509CertificateAuthorities
+	(*X509KeyPair_Inline)(nil),         // 4: buildbarn.configuration.tls.X509KeyPair.Inline
+	(*X509KeyPair_Files)(nil),          // 5: buildbarn.configuration.tls.X509KeyPair.Files
+	(*durationpb.Duration)(nil),        // 6: google.protobuf.Duration
 }
 var file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_depIdxs = []int32{
 	2, // 0: buildbarn.configuration.tls.ClientConfiguration.client_key_pair:type_name -> buildbarn.configuration.tls.X509KeyPair
-	2, // 1: buildbarn.configuration.tls.ServerConfiguration.server_key_pair:type_name -> buildbarn.configuration.tls.X509KeyPair
-	3, // 2: buildbarn.configuration.tls.X509KeyPair.inline:type_name -> buildbarn.configuration.tls.X509KeyPair.Inline
-	4, // 3: buildbarn.configuration.tls.X509KeyPair.files:type_name -> buildbarn.configuration.tls.X509KeyPair.Files
-	5, // 4: buildbarn.configuration.tls.X509KeyPair.Files.refresh_interval:type_name -> google.protobuf.Duration
-	5, // [5:5] is the sub-list for method output_type
-	5, // [5:5] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	3, // 1: buildbarn.configuration.tls.ClientConfiguration.server_certificate_authorities:type_name -> buildbarn.configuration.tls.X509CertificateAuthorities
+	2, // 2: buildbarn.configuration.tls.ServerConfiguration.server_key_pair:type_name -> buildbarn.configuration.tls.X509KeyPair
+	4, // 3: buildbarn.configuration.tls.X509KeyPair.inline:type_name -> buildbarn.configuration.tls.X509KeyPair.Inline
+	5, // 4: buildbarn.configuration.tls.X509KeyPair.files:type_name -> buildbarn.configuration.tls.X509KeyPair.Files
+	6, // 5: buildbarn.configuration.tls.X509KeyPair.Files.refresh_interval:type_name -> google.protobuf.Duration
+	6, // [6:6] is the sub-list for method output_type
+	6, // [6:6] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_init() }
@@ -407,13 +495,17 @@ func file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_
 		(*X509KeyPair_Inline_)(nil),
 		(*X509KeyPair_Files_)(nil),
 	}
+	file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_msgTypes[3].OneofWrappers = []any{
+		(*X509CertificateAuthorities_Inline)(nil),
+		(*X509CertificateAuthorities_File)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_rawDesc), len(file_github_com_buildbarn_bb_storage_pkg_proto_configuration_tls_tls_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

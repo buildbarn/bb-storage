@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	http_client "github.com/buildbarn/bb-storage/pkg/http/client"
+	"github.com/buildbarn/bb-storage/pkg/program"
 	aws_pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/cloud/aws"
 	"github.com/buildbarn/bb-storage/pkg/util"
 
@@ -21,8 +22,8 @@ import (
 // on options specified in a session configuration message. The
 // resulting session object can be used to access AWS services such as
 // EC2, S3 and SQS.
-func NewConfigFromConfiguration(configuration *aws_pb.SessionConfiguration, name string) (aws.Config, error) {
-	roundTripper, err := http_client.NewRoundTripperFromConfiguration(configuration.GetHttpClient())
+func NewConfigFromConfiguration(configuration *aws_pb.SessionConfiguration, name string, group program.Group) (aws.Config, error) {
+	roundTripper, err := http_client.NewRoundTripperFromConfiguration(configuration.GetHttpClient(), group)
 	if err != nil {
 		return aws.Config{}, util.StatusWrap(err, "Failed to create HTTP client")
 	}

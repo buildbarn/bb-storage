@@ -49,9 +49,17 @@ func NewBaseClientFactory(
 	}
 }
 
-func newClientDialOptionsFromTLSConfig(tlsConfig *tls.Config) ([]grpc.DialOption, error) {
+func newClientDialOptionsFromTLSConfig(tlsConfig *tls.Config, rootCAs util.CertPoolProvider) ([]grpc.DialOption, error) {
 	if tlsConfig == nil {
 		return []grpc.DialOption{grpc.WithInsecure()}, nil
+	}
+
+	rootOptions := advancedtls.RootCertificateOptions{
+		GetRootCertificates: func(*advancedtls.ConnectionInfo) (*advancedtls.RootCertificates, error) {
+			return &advancedtls.RootCertificates{
+				TrustCerts: rootCAs.GetCertPool(),
+			}, nil
+		},
 	}
 
 	opts := advancedtls.Options{
@@ -61,9 +69,7 @@ func newClientDialOptionsFromTLSConfig(tlsConfig *tls.Config) ([]grpc.DialOption
 		IdentityOptions: advancedtls.IdentityCertificateOptions{
 			GetIdentityCertificatesForClient: tlsConfig.GetClientCertificate,
 		},
-		RootOptions: advancedtls.RootCertificateOptions{
-			RootCertificates: tlsConfig.RootCAs,
-		},
+		RootOptions: rootOptions,
 	}
 	// advancedtls checks MinTLSVersion > MaxTLSVersion before applying
 	// defaults:
@@ -103,11 +109,15 @@ func (cf baseClientFactory) NewClientFromConfiguration(config *configuration.Cli
 	}
 
 	// Optional: TLS.
-	tlsConfig, err := util.NewTLSConfigFromClientConfiguration(config.Tls)
+	tlsConfig, rootCAs, err := util.NewTLSConfigFromClientConfiguration(config.Tls, clock.SystemClock, func(r func(context.Context) error) {
+		group.Go(func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
+			return r(ctx)
+		})
+	})
 	if err != nil {
 		return nil, util.StatusWrap(err, "Failed to create TLS configuration")
 	}
-	tlsDialOpts, err := newClientDialOptionsFromTLSConfig(tlsConfig)
+	tlsDialOpts, err := newClientDialOptionsFromTLSConfig(tlsConfig, rootCAs)
 	if err != nil {
 		return nil, util.StatusWrap(err, "Failed to convert TLS configuration")
 	}
@@ -130,7 +140,7 @@ func (cf baseClientFactory) NewClientFromConfiguration(config *configuration.Cli
 		case *http_configuration.OAuth2Configuration_ServiceAccountKey:
 			perRPC, err = oauth.NewServiceAccountFromKey([]byte(credentials.ServiceAccountKey), oauth2Config.Scopes...)
 		default:
-			tokenSource, err := http_client.NewOAuth2TokenSourceFromConfiguration(oauth2Config)
+			tokenSource, err := http_client.NewOAuth2TokenSourceFromConfiguration(oauth2Config, group)
 			if err != nil {
 				return nil, err
 			}
