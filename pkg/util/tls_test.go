@@ -1,16 +1,25 @@
 package util_test
 
 import (
+	"context"
 	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/buildbarn/bb-storage/internal/mock"
+	"github.com/buildbarn/bb-storage/pkg/program"
+	jmespath_pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/jmespath"
 	configuration "github.com/buildbarn/bb-storage/pkg/proto/configuration/tls"
 	"github.com/buildbarn/bb-storage/pkg/testutil"
 	"github.com/buildbarn/bb-storage/pkg/util"
 	"github.com/stretchr/testify/require"
+
+	"go.uber.org/mock/gomock"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -116,25 +125,30 @@ func TestTLSConfigFromClientConfiguration(t *testing.T) {
 	t.Run("Disabled", func(t *testing.T) {
 		// When the TLS configuration is nil, TLS should be left
 		// disabled.
-		tlsConfig, err := util.NewTLSConfigFromClientConfiguration(nil)
+		tlsConfig, rootCAs, err := util.NewTLSConfigFromClientConfiguration(nil, nil, nil, nil)
 		require.NoError(t, err)
 		require.Nil(t, tlsConfig)
+		require.Nil(t, rootCAs)
 	})
 
 	t.Run("Default", func(t *testing.T) {
 		// The default configuration should enforce the use of
 		// TLS 1.2 or higher.
-		tlsConfig, err := util.NewTLSConfigFromClientConfiguration(
+		tlsConfig, rootCAs, err := util.NewTLSConfigFromClientConfiguration(
 			&configuration.ClientConfiguration{},
+			nil,
+			nil,
+			nil,
 		)
 		require.NoError(t, err)
 		require.Equal(t, &tls.Config{
 			MinVersion: tls.VersionTLS12,
 		}, tlsConfig)
+		require.Nil(t, rootCAs.GetCertPool())
 	})
 
 	t.Run("ClientCertificateInline", func(t *testing.T) {
-		tlsConfig, err := util.NewTLSConfigFromClientConfiguration(
+		tlsConfig, _, err := util.NewTLSConfigFromClientConfiguration(
 			&configuration.ClientConfiguration{
 				ClientKeyPair: &configuration.X509KeyPair{
 					KeyPair: &configuration.X509KeyPair_Inline_{
@@ -145,6 +159,9 @@ func TestTLSConfigFromClientConfiguration(t *testing.T) {
 					},
 				},
 			},
+			nil,
+			nil,
+			nil,
 		)
 		require.NoError(t, err)
 		cert, err := tlsConfig.GetClientCertificate(nil)
@@ -153,7 +170,7 @@ func TestTLSConfigFromClientConfiguration(t *testing.T) {
 	})
 
 	t.Run("ClientCertificateFiles", func(t *testing.T) {
-		tlsConfig, err := util.NewTLSConfigFromClientConfiguration(
+		tlsConfig, _, err := util.NewTLSConfigFromClientConfiguration(
 			&configuration.ClientConfiguration{
 				ClientKeyPair: &configuration.X509KeyPair{
 					KeyPair: &configuration.X509KeyPair_Files_{
@@ -165,6 +182,9 @@ func TestTLSConfigFromClientConfiguration(t *testing.T) {
 					},
 				},
 			},
+			nil,
+			nil,
+			nil,
 		)
 		require.NoError(t, err)
 		cert, err := tlsConfig.GetClientCertificate(nil)
@@ -173,7 +193,7 @@ func TestTLSConfigFromClientConfiguration(t *testing.T) {
 	})
 
 	t.Run("InvalidClientCertificateInline", func(t *testing.T) {
-		_, err := util.NewTLSConfigFromClientConfiguration(
+		_, _, err := util.NewTLSConfigFromClientConfiguration(
 			&configuration.ClientConfiguration{
 				ClientKeyPair: &configuration.X509KeyPair{
 					KeyPair: &configuration.X509KeyPair_Inline_{
@@ -184,12 +204,15 @@ func TestTLSConfigFromClientConfiguration(t *testing.T) {
 					},
 				},
 			},
+			nil,
+			nil,
+			nil,
 		)
 		testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Failed to configure client TLS: Invalid certificate or private key: tls: failed to find any PEM data in certificate input"), err)
 	})
 
 	t.Run("InvalidClientCertificateFiles", func(t *testing.T) {
-		_, err := util.NewTLSConfigFromClientConfiguration(
+		_, _, err := util.NewTLSConfigFromClientConfiguration(
 			&configuration.ClientConfiguration{
 				ClientKeyPair: &configuration.X509KeyPair{
 					KeyPair: &configuration.X509KeyPair_Files_{
@@ -201,36 +224,52 @@ func TestTLSConfigFromClientConfiguration(t *testing.T) {
 					},
 				},
 			},
+			nil,
+			nil,
+			nil,
 		)
 		testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Failed to configure client TLS: Failed to initialize certificate: Invalid certificate file or private key file: tls: failed to find any PEM data in certificate input"), err)
 	})
 
-	t.Run("ServerCertificateAuthorities", func(t *testing.T) {
-		tlsConfig, err := util.NewTLSConfigFromClientConfiguration(
+	t.Run("ServerCertificateAuthoritiesInline", func(t *testing.T) {
+		tlsConfig, rootCAs, err := util.NewTLSConfigFromClientConfiguration(
 			&configuration.ClientConfiguration{
-				ServerCertificateAuthorities: exampleCertificate,
+				ServerCertificateAuthorities: &configuration.X509CertificateAuthorities{
+					CertificateAuthorities: &configuration.X509CertificateAuthorities_Inline{
+						Inline: exampleCertificate,
+					},
+				},
 			},
+			nil,
+			nil,
+			nil,
 		)
 		require.NoError(t, err)
+		require.False(t, tlsConfig.InsecureSkipVerify)
+		require.Nil(t, tlsConfig.VerifyConnection)
+		require.Same(t, rootCAs.GetCertPool(), tlsConfig.RootCAs)
 		require.Len(t, tlsConfig.RootCAs.Subjects(), 1)
 	})
 
-	t.Run("InvalidServerCertificateAuthorities", func(t *testing.T) {
-		// Because CertPool.AppendCertsFromPEM() does not return
-		// a rich error message, we have no choice but to return
-		// a simple error message in case of CA parsing failures.
-		// https://github.com/golang/go/issues/23711#issuecomment-363322424
-		_, err := util.NewTLSConfigFromClientConfiguration(
+	t.Run("InvalidServerCertificateAuthoritiesInline", func(t *testing.T) {
+		_, _, err := util.NewTLSConfigFromClientConfiguration(
 			&configuration.ClientConfiguration{
-				ServerCertificateAuthorities: "This is an invalid certificate",
+				ServerCertificateAuthorities: &configuration.X509CertificateAuthorities{
+					CertificateAuthorities: &configuration.X509CertificateAuthorities_Inline{
+						Inline: "This is an invalid certificate",
+					},
+				},
 			},
+			nil,
+			nil,
+			nil,
 		)
-		testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Invalid server certificate authorities"), err)
+		testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Failed to configure server certificate authorities: Invalid certificate authorities"), err)
 	})
 
 	t.Run("CustomCipherSuites", func(t *testing.T) {
 		// Custom cipher suites should be respected.
-		tlsConfig, err := util.NewTLSConfigFromClientConfiguration(
+		tlsConfig, _, err := util.NewTLSConfigFromClientConfiguration(
 			&configuration.ClientConfiguration{
 				CipherSuites: []string{
 					"TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384",
@@ -239,6 +278,9 @@ func TestTLSConfigFromClientConfiguration(t *testing.T) {
 					"TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
 				},
 			},
+			nil,
+			nil,
+			nil,
 		)
 		require.NoError(t, err)
 		require.Equal(t, &tls.Config{
@@ -253,27 +295,247 @@ func TestTLSConfigFromClientConfiguration(t *testing.T) {
 	})
 
 	t.Run("InvalidCipherSuite", func(t *testing.T) {
-		_, err := util.NewTLSConfigFromClientConfiguration(
+		_, _, err := util.NewTLSConfigFromClientConfiguration(
 			&configuration.ClientConfiguration{
 				CipherSuites: []string{
 					"TLS_ECDHE_ECDSA_WITH_AES_257_GCM_SHA385",
 				},
 			},
+			nil,
+			nil,
+			nil,
 		)
 		testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Unsupported cipher suite: \"TLS_ECDHE_ECDSA_WITH_AES_257_GCM_SHA385\""), err)
 	})
 
 	t.Run("ServerName", func(t *testing.T) {
-		tlsConfig, err := util.NewTLSConfigFromClientConfiguration(
+		tlsConfig, _, err := util.NewTLSConfigFromClientConfiguration(
 			&configuration.ClientConfiguration{
 				ServerName: "example.com",
 			},
+			nil,
+			nil,
+			nil,
 		)
 		require.NoError(t, err)
 		require.Equal(t, &tls.Config{
 			MinVersion: tls.VersionTLS12,
 			ServerName: "example.com",
 		}, tlsConfig)
+	})
+
+	t.Run("InvalidServerCertificateAuthoritiesFile", func(t *testing.T) {
+		_, _, err := util.NewTLSConfigFromClientConfiguration(
+			&configuration.ClientConfiguration{
+				ServerCertificateAuthorities: &configuration.X509CertificateAuthorities{
+					CertificateAuthorities: &configuration.X509CertificateAuthorities_File{
+						File: exampleInvalidCertFile,
+					},
+				},
+			},
+			nil,
+			nil,
+			nil,
+		)
+		testutil.RequireEqualStatus(t, status.Errorf(codes.InvalidArgument, "Failed to configure server certificate authorities: Failed to initialize certificate authorities: Invalid certificate authority file %#v", exampleInvalidCertFile), err)
+	})
+
+	t.Run("ServerCertificateAuthoritiesFileRotation", func(t *testing.T) {
+		pki1 := generateTestPKI(t, "ca1", "server.example.com", nil)
+		pki2 := generateTestPKI(t, "ca2", "server.example.com", nil)
+
+		caFile := filepath.Join(t.TempDir(), "ca.pem")
+		require.NoError(t, os.WriteFile(caFile, pki1.caPEM, 0o600))
+
+		ctrl := gomock.NewController(t)
+		mockClock := mock.NewMockClock(ctrl)
+		mockTicker := mock.NewMockTicker(ctrl)
+		tickChan := make(chan time.Time)
+		mockClock.EXPECT().NewTicker(util.CertPoolRefreshInterval).Return(mockTicker, tickChan)
+		mockTicker.EXPECT().Stop()
+
+		err := program.RunLocal(context.Background(), func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
+			tlsConfig, rootCAs, err := util.NewTLSConfigFromClientConfiguration(
+				&configuration.ClientConfiguration{
+					ServerName: "server.example.com",
+					ServerCertificateAuthorities: &configuration.X509CertificateAuthorities{
+						CertificateAuthorities: &configuration.X509CertificateAuthorities_File{
+							File: caFile,
+						},
+					},
+				},
+				mockClock,
+				func(r func(context.Context) error) {
+					dependenciesGroup.Go(func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
+						return r(ctx)
+					})
+				},
+				nil,
+			)
+			require.NoError(t, err)
+			require.False(t, tlsConfig.InsecureSkipVerify)
+			require.Nil(t, tlsConfig.VerifyConnection)
+			require.Same(t, rootCAs.GetCertPool(), tlsConfig.RootCAs)
+
+			poolBefore := rootCAs.GetCertPool()
+			require.NoError(t, verifyLeafAgainstPool(poolBefore, pki1.leafCert, "server.example.com"))
+			require.Error(t, verifyLeafAgainstPool(poolBefore, pki2.leafCert, "server.example.com"))
+
+			// Rotate CA file to CA2.
+			require.NoError(t, os.WriteFile(caFile, pki2.caPEM, 0o600))
+			tickChan <- time.Unix(1000, 0)
+			tickChan <- time.Unix(1300, 0)
+
+			poolAfter := rootCAs.GetCertPool()
+			require.NotSame(t, poolBefore, poolAfter)
+			require.NoError(t, verifyLeafAgainstPool(poolAfter, pki2.leafCert, "server.example.com"))
+			require.Error(t, verifyLeafAgainstPool(poolAfter, pki1.leafCert, "server.example.com"))
+			return nil
+		})
+		require.NoError(t, err)
+	})
+	t.Run("ServerCertificateValidationNotSilentlyIgnored", func(t *testing.T) {
+		_, _, err := util.NewTLSConfigFromClientConfiguration(
+			&configuration.ClientConfiguration{
+				ServerCertificateValidation: &configuration.ServerCertificateValidation{
+					SkipHostnameVerification: true,
+				},
+			},
+			nil,
+			nil,
+			nil,
+		)
+		testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Cannot skip hostname verification without specifying a validation JMESPath expression"), err)
+
+		_, _, err = util.NewTLSConfigFromClientConfiguration(
+			&configuration.ClientConfiguration{
+				ServerCertificateValidation: &configuration.ServerCertificateValidation{
+					ValidationJmespathExpression: &jmespath_pb.Expression{
+						Expression: "`true`",
+					},
+				},
+			},
+			nil,
+			nil,
+			nil,
+		)
+		testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Server certificate validation JMESPath expression requires a peer verifier"), err)
+	})
+
+	t.Run("PeerVerifierAndSkipHostnameVerification", func(t *testing.T) {
+		pkiTrusted := generateTestPKI(t, "trusted", "server.example.com", nil)
+		pkiUntrusted := generateTestPKI(t, "untrusted", "server.example.com", nil)
+
+		startTLSServer := func(cert tls.Certificate) string {
+			ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+				Certificates: []tls.Certificate{cert},
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = ln.Close() })
+			go func() {
+				for {
+					conn, err := ln.Accept()
+					if err != nil {
+						return
+					}
+					go func(c net.Conn) {
+						defer c.Close()
+						_ = c.(*tls.Conn).Handshake()
+					}(conn)
+				}
+			}()
+			return ln.Addr().String()
+		}
+
+		trustedAddr := startTLSServer(pkiTrusted.leafTLSCert)
+		untrustedAddr := startTLSServer(pkiUntrusted.leafTLSCert)
+
+		dial := func(addr string, cfg *tls.Config) error {
+			conn, err := tls.Dial("tcp", addr, cfg)
+			if err != nil {
+				return err
+			}
+			return conn.Close()
+		}
+
+		allowVerifier := func(leaf *x509.Certificate) error {
+			if leaf.Subject.CommonName != "trusted" {
+				return errors.New("unexpected common name")
+			}
+			return nil
+		}
+		rejectVerifier := func(leaf *x509.Certificate) error {
+			return errors.New("rejected by peer verifier")
+		}
+
+		inlineTrustedCA := &configuration.X509CertificateAuthorities{
+			CertificateAuthorities: &configuration.X509CertificateAuthorities_Inline{
+				Inline: string(pkiTrusted.caPEM),
+			},
+		}
+
+		// With skip_hostname_verification=true, wrong ServerName succeeds when CA and peer verifier match,
+		// but untrusted CA and failing peer verifier still fail.
+		skipHostCfg, _, err := util.NewTLSConfigFromClientConfiguration(
+			&configuration.ClientConfiguration{
+				ServerName:                   "other.example.com",
+				ServerCertificateAuthorities: inlineTrustedCA,
+				ServerCertificateValidation: &configuration.ServerCertificateValidation{
+					SkipHostnameVerification: true,
+					ValidationJmespathExpression: &jmespath_pb.Expression{
+						Expression: "`true`",
+					},
+				},
+			},
+			nil,
+			nil,
+			allowVerifier,
+		)
+		require.NoError(t, err)
+		require.True(t, skipHostCfg.InsecureSkipVerify)
+		require.NoError(t, dial(trustedAddr, skipHostCfg))
+		require.Error(t, dial(untrustedAddr, skipHostCfg))
+
+		rejectCfg, _, err := util.NewTLSConfigFromClientConfiguration(
+			&configuration.ClientConfiguration{
+				ServerName:                   "other.example.com",
+				ServerCertificateAuthorities: inlineTrustedCA,
+				ServerCertificateValidation: &configuration.ServerCertificateValidation{
+					SkipHostnameVerification: true,
+					ValidationJmespathExpression: &jmespath_pb.Expression{
+						Expression: "`true`",
+					},
+				},
+			},
+			nil,
+			nil,
+			rejectVerifier,
+		)
+		require.NoError(t, err)
+		require.Error(t, dial(trustedAddr, rejectCfg))
+
+		// With skip_hostname_verification=false, stdlib hostname verification stays enabled and peer verifier runs.
+		strictCfg, _, err := util.NewTLSConfigFromClientConfiguration(
+			&configuration.ClientConfiguration{
+				ServerName:                   "server.example.com",
+				ServerCertificateAuthorities: inlineTrustedCA,
+				ServerCertificateValidation: &configuration.ServerCertificateValidation{
+					SkipHostnameVerification: false,
+					ValidationJmespathExpression: &jmespath_pb.Expression{
+						Expression: "`true`",
+					},
+				},
+			},
+			nil,
+			nil,
+			allowVerifier,
+		)
+		require.NoError(t, err)
+		require.False(t, strictCfg.InsecureSkipVerify)
+		require.NoError(t, dial(trustedAddr, strictCfg))
+		wrongNameStrictCfg := strictCfg.Clone()
+		wrongNameStrictCfg.ServerName = "other.example.com"
+		require.Error(t, dial(trustedAddr, wrongNameStrictCfg))
 	})
 }
 

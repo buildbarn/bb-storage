@@ -54,7 +54,7 @@ func main() {
 		}
 
 		// Send a HTTP request to fetch the JWKS.
-		roundTripper, err := http_client.NewRoundTripperFromConfiguration(configuration.HttpClient)
+		roundTripper, err := http_client.NewRoundTripperFromConfiguration(configuration.HttpClient, dependenciesGroup)
 		if err != nil {
 			return util.StatusWrap(err, "Failed to create HTTP client")
 		}

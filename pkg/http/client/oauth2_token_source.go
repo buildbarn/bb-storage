@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/buildbarn/bb-storage/pkg/program"
 	configuration "github.com/buildbarn/bb-storage/pkg/proto/configuration/http/client"
 	"github.com/buildbarn/bb-storage/pkg/util"
 
@@ -15,13 +16,13 @@ import (
 
 // NewOAuth2TokenSourceFromConfiguration uses the given configuration to create a
 // token source for HTTP clients.
-func NewOAuth2TokenSourceFromConfiguration(oauthConfig *configuration.OAuth2Configuration) (oauth2.TokenSource, error) {
+func NewOAuth2TokenSourceFromConfiguration(oauthConfig *configuration.OAuth2Configuration, group program.Group) (oauth2.TokenSource, error) {
 	var source oauth2.TokenSource
 	var err error
 
 	switch credentials := oauthConfig.Credentials.(type) {
 	case *configuration.OAuth2Configuration_ClientCredentials:
-		source, err = clientCredentialsTokenSource(oauthConfig.Scopes, credentials)
+		source, err = clientCredentialsTokenSource(oauthConfig.Scopes, credentials, group)
 	default:
 		return nil, status.Error(codes.InvalidArgument, "oauth credentials are wrong")
 	}
@@ -31,8 +32,8 @@ func NewOAuth2TokenSourceFromConfiguration(oauthConfig *configuration.OAuth2Conf
 	return source, err
 }
 
-func clientCredentialsTokenSource(scopes []string, config *configuration.OAuth2Configuration_ClientCredentials) (oauth2.TokenSource, error) {
-	roundTripper, err := NewRoundTripperFromConfiguration(config.ClientCredentials.HttpClient)
+func clientCredentialsTokenSource(scopes []string, config *configuration.OAuth2Configuration_ClientCredentials, group program.Group) (oauth2.TokenSource, error) {
+	roundTripper, err := NewRoundTripperFromConfiguration(config.ClientCredentials.HttpClient, group)
 	if err != nil {
 		return nil, util.StatusWrap(err, "Failed to create HTTP client")
 	}

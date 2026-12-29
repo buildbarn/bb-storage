@@ -119,7 +119,7 @@ func ApplyConfiguration(configuration *pb.Configuration, group program.Group) (*
 	// gRPC resolvers for connecting to Kubernetes service endpoints
 	// without using cluster internal DNS.
 	for schema, resolverConfiguration := range configuration.GetGrpcKubernetesResolvers() {
-		roundTripper, err := http_client.NewRoundTripperFromConfiguration(resolverConfiguration.ApiServerHttpClient)
+		roundTripper, err := http_client.NewRoundTripperFromConfiguration(resolverConfiguration.ApiServerHttpClient, group)
 		if err != nil {
 			return nil, nil, util.StatusWrapf(err, "Failed to create HTTP client for gRPC Kubernetes resolver for schema %#v", schema)
 		}
@@ -190,7 +190,7 @@ func ApplyConfiguration(configuration *pb.Configuration, group program.Group) (*
 					if endpoint := jaegerConfiguration.Endpoint; endpoint != "" {
 						collectorEndpointOptions = append(collectorEndpointOptions, jaeger.WithEndpoint(endpoint))
 					}
-					roundTripper, err := http_client.NewRoundTripperFromConfiguration(jaegerConfiguration.HttpClient)
+					roundTripper, err := http_client.NewRoundTripperFromConfiguration(jaegerConfiguration.HttpClient, group)
 					if err != nil {
 						return nil, nil, util.StatusWrap(err, "Failed to create Jaeger collector HTTP client")
 					}
@@ -307,7 +307,7 @@ func ApplyConfiguration(configuration *pb.Configuration, group program.Group) (*
 			// as Prometheus Node Exporter.
 			allGatherers := make(prometheus.Gatherers, 0, len(pushgateway.AdditionalScrapeTargets)+1)
 			for _, scrapeTarget := range pushgateway.AdditionalScrapeTargets {
-				roundTripper, err := http_client.NewRoundTripperFromConfiguration(scrapeTarget.HttpClient)
+				roundTripper, err := http_client.NewRoundTripperFromConfiguration(scrapeTarget.HttpClient, group)
 				if err != nil {
 					return nil, nil, util.StatusWrapf(err, "Failed to create HTTP client for additional scrape target %#v", scrapeTarget.Url)
 				}
@@ -334,7 +334,7 @@ func ApplyConfiguration(configuration *pb.Configuration, group program.Group) (*
 		for key, value := range pushgateway.Grouping {
 			pusher.Grouping(key, value)
 		}
-		roundTripper, err := http_client.NewRoundTripperFromConfiguration(pushgateway.HttpClient)
+		roundTripper, err := http_client.NewRoundTripperFromConfiguration(pushgateway.HttpClient, group)
 		if err != nil {
 			return nil, nil, util.StatusWrap(err, "Failed to create Prometheus Pushgateway HTTP client")
 		}

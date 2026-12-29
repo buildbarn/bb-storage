@@ -1,6 +1,7 @@
 package util
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/buildbarn/bb-storage/pkg/clock"
 	pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/tls"
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -144,22 +146,48 @@ func registerTLSCertificate(tlsKeyPair *pb.X509KeyPair, certificateUsage string)
 }
 
 // NewTLSConfigFromClientConfiguration creates a TLS configuration
-// object based on parameters specified in a Protobuf message for use
-// with a TLS client. This Protobuf message is embedded in Buildbarn
-// configuration files.
-func NewTLSConfigFromClientConfiguration(configuration *pb.ClientConfiguration) (*tls.Config, error) {
+// object and a CertPoolProvider for root certificate authorities based
+// on parameters specified in a Protobuf message for use with a TLS
+// client. This Protobuf message is embedded in Buildbarn configuration
+// files.
+//
+// When file-based server certificate authorities are configured,
+// runBackground is invoked to periodically reload the CA bundle from
+// disk. The returned *tls.Config has RootCAs initialized to the current
+// pool and leaves standard library certificate verification enabled
+// unless server_certificate_validation.skip_hostname_verification is
+// explicitly set. Callers that need live rotation on subsequent
+// connections should obtain updated pools from the returned
+// CertPoolProvider.
+func NewTLSConfigFromClientConfiguration(
+	configuration *pb.ClientConfiguration,
+	clock clock.Clock,
+	runBackground func(func(context.Context) error),
+	additionalPeerVerifier func(*x509.Certificate) error,
+) (*tls.Config, CertPoolProvider, error) {
 	tlsPrometheusMetrics.Do(func() {
 		prometheus.MustRegister(tlsCertificateNotAfterTimeSeconds)
 		prometheus.MustRegister(tlsCertificateNotBeforeTimeSeconds)
 	})
 
 	if configuration == nil {
-		return nil, nil
+		return nil, nil, nil
+	}
+
+	skipHostnameVerification := false
+	if validation := configuration.ServerCertificateValidation; validation != nil {
+		skipHostnameVerification = validation.SkipHostnameVerification
+		if skipHostnameVerification && validation.ValidationJmespathExpression == nil {
+			return nil, nil, status.Error(codes.InvalidArgument, "Cannot skip hostname verification without specifying a validation JMESPath expression")
+		}
+		if validation.ValidationJmespathExpression != nil && additionalPeerVerifier == nil {
+			return nil, nil, status.Error(codes.InvalidArgument, "Server certificate validation JMESPath expression requires a peer verifier")
+		}
 	}
 
 	tlsConfig, err := getBaseTLSConfig(configuration.CipherSuites)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	tlsConfig.ServerName = configuration.ServerName
 
@@ -167,24 +195,53 @@ func NewTLSConfigFromClientConfiguration(configuration *pb.ClientConfiguration) 
 	if configuration.ClientKeyPair != nil {
 		getLatestCert, err := registerTLSCertificate(configuration.ClientKeyPair, tlsCertificateUsageClient)
 		if err != nil {
-			return nil, StatusWrapWithCode(err, codes.InvalidArgument, "Failed to configure client TLS")
+			return nil, nil, StatusWrapWithCode(err, codes.InvalidArgument, "Failed to configure client TLS")
 		}
 		tlsConfig.GetClientCertificate = func(chi *tls.CertificateRequestInfo) (*tls.Certificate, error) {
 			return getLatestCert(), nil
 		}
 	}
 
-	if serverCAs := configuration.ServerCertificateAuthorities; serverCAs != "" {
-		// Don't use the default root CA list. Use the ones
-		// provided in the configuration instead.
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM([]byte(serverCAs)) {
-			return nil, status.Error(codes.InvalidArgument, "Invalid server certificate authorities")
+	var rootCAs CertPoolProvider
+	if configuration.ServerCertificateAuthorities != nil {
+		rootCAs, err = NewCertPoolProviderFromConfiguration(configuration.ServerCertificateAuthorities, tlsCertificateUsageServer, clock, runBackground)
+		if err != nil {
+			return nil, nil, StatusWrapWithCode(err, codes.InvalidArgument, "Failed to configure server certificate authorities")
 		}
-		tlsConfig.RootCAs = pool
+	} else {
+		rootCAs = NewStaticCertPoolProvider(nil)
+	}
+	tlsConfig.RootCAs = rootCAs.GetCertPool()
+
+	if skipHostnameVerification {
+		tlsConfig.InsecureSkipVerify = true
+		tlsConfig.VerifyConnection = func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 {
+				return errors.New("tls: server sent no certificates")
+			}
+			opts := x509.VerifyOptions{
+				Roots:         rootCAs.GetCertPool(),
+				Intermediates: x509.NewCertPool(),
+				KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+			}
+			for _, cert := range cs.PeerCertificates[1:] {
+				opts.Intermediates.AddCert(cert)
+			}
+			if _, err := cs.PeerCertificates[0].Verify(opts); err != nil {
+				return err
+			}
+			return additionalPeerVerifier(cs.PeerCertificates[0])
+		}
+	} else if additionalPeerVerifier != nil {
+		tlsConfig.VerifyConnection = func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 {
+				return errors.New("tls: server sent no certificates")
+			}
+			return additionalPeerVerifier(cs.PeerCertificates[0])
+		}
 	}
 
-	return tlsConfig, nil
+	return tlsConfig, rootCAs, nil
 }
 
 // NewTLSConfigFromServerConfiguration creates a TLS configuration

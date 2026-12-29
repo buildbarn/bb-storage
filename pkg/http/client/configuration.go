@@ -6,14 +6,17 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/buildbarn/bb-storage/pkg/clock"
+	"github.com/buildbarn/bb-storage/pkg/program"
 	pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/http/client"
 	"github.com/buildbarn/bb-storage/pkg/util"
+	bb_x509 "github.com/buildbarn/bb-storage/pkg/x509"
 )
 
 // NewRoundTripperFromConfiguration makes a new HTTP RoundTripper on
 // parameters provided in a configuration file.
-func NewRoundTripperFromConfiguration(configuration *pb.Configuration) (http.RoundTripper, error) {
-	tlsConfig, err := util.NewTLSConfigFromClientConfiguration(configuration.GetTls())
+func NewRoundTripperFromConfiguration(configuration *pb.Configuration, group program.Group) (http.RoundTripper, error) {
+	tlsConfig, rootCAs, _, err := bb_x509.NewTLSConfigFromClientConfiguration(configuration.GetTls(), group, clock.SystemClock)
 	if err != nil {
 		return nil, err
 	}
@@ -36,13 +39,16 @@ func NewRoundTripperFromConfiguration(configuration *pb.Configuration) (http.Rou
 		defaultTransport.Proxy = http.ProxyFromEnvironment
 	}
 	var roundTripper http.RoundTripper = &defaultTransport
+	if tlsConfig != nil {
+		roundTripper = NewCertPoolUpdatingRoundTripper(&defaultTransport, rootCAs)
+	}
 
 	if headerValues := configuration.GetAddHeaders(); len(headerValues) > 0 {
 		roundTripper = NewHeaderAddingRoundTripper(roundTripper, headerValues)
 	}
 
 	if oauth2Config := configuration.GetOauth2(); oauth2Config != nil {
-		if roundTripper, err = NewOAuth2AddingRoundTripper(roundTripper, oauth2Config); err != nil {
+		if roundTripper, err = NewOAuth2AddingRoundTripper(roundTripper, oauth2Config, group); err != nil {
 			return nil, util.StatusWrap(err, "Failed to create oauth2 round tripper")
 		}
 	}

@@ -14,6 +14,7 @@ import (
 	configuration "github.com/buildbarn/bb-storage/pkg/proto/configuration/grpc"
 	http_configuration "github.com/buildbarn/bb-storage/pkg/proto/configuration/http/client"
 	"github.com/buildbarn/bb-storage/pkg/util"
+	bb_x509 "github.com/buildbarn/bb-storage/pkg/x509"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -49,9 +50,17 @@ func NewBaseClientFactory(
 	}
 }
 
-func newClientDialOptionsFromTLSConfig(tlsConfig *tls.Config) ([]grpc.DialOption, error) {
+func newClientDialOptionsFromTLSConfig(tlsConfig *tls.Config, rootCAs util.CertPoolProvider, serverCertVerifier *bb_x509.ServerCertificateVerifier) ([]grpc.DialOption, error) {
 	if tlsConfig == nil {
 		return []grpc.DialOption{grpc.WithInsecure()}, nil
+	}
+
+	rootOptions := advancedtls.RootCertificateOptions{
+		GetRootCertificates: func(*advancedtls.ConnectionInfo) (*advancedtls.RootCertificates, error) {
+			return &advancedtls.RootCertificates{
+				TrustCerts: rootCAs.GetCertPool(),
+			}, nil
+		},
 	}
 
 	opts := advancedtls.Options{
@@ -61,9 +70,18 @@ func newClientDialOptionsFromTLSConfig(tlsConfig *tls.Config) ([]grpc.DialOption
 		IdentityOptions: advancedtls.IdentityCertificateOptions{
 			GetIdentityCertificatesForClient: tlsConfig.GetClientCertificate,
 		},
-		RootOptions: advancedtls.RootCertificateOptions{
-			RootCertificates: tlsConfig.RootCAs,
-		},
+		RootOptions: rootOptions,
+	}
+	if serverCertVerifier != nil {
+		if serverCertVerifier.SkipHostnameVerification() {
+			opts.VerificationType = advancedtls.CertVerification
+		}
+		opts.AdditionalPeerVerification = func(params *advancedtls.HandshakeVerificationInfo) (*advancedtls.PostHandshakeVerificationResults, error) {
+			if err := serverCertVerifier.VerifyServerCertificate(params.Leaf); err != nil {
+				return nil, err
+			}
+			return &advancedtls.PostHandshakeVerificationResults{}, nil
+		}
 	}
 	// advancedtls checks MinTLSVersion > MaxTLSVersion before applying
 	// defaults:
@@ -103,11 +121,11 @@ func (cf baseClientFactory) NewClientFromConfiguration(config *configuration.Cli
 	}
 
 	// Optional: TLS.
-	tlsConfig, err := util.NewTLSConfigFromClientConfiguration(config.Tls)
+	tlsConfig, rootCAs, serverCertVerifier, err := bb_x509.NewTLSConfigFromClientConfiguration(config.Tls, group, clock.SystemClock)
 	if err != nil {
 		return nil, util.StatusWrap(err, "Failed to create TLS configuration")
 	}
-	tlsDialOpts, err := newClientDialOptionsFromTLSConfig(tlsConfig)
+	tlsDialOpts, err := newClientDialOptionsFromTLSConfig(tlsConfig, rootCAs, serverCertVerifier)
 	if err != nil {
 		return nil, util.StatusWrap(err, "Failed to convert TLS configuration")
 	}
@@ -130,7 +148,7 @@ func (cf baseClientFactory) NewClientFromConfiguration(config *configuration.Cli
 		case *http_configuration.OAuth2Configuration_ServiceAccountKey:
 			perRPC, err = oauth.NewServiceAccountFromKey([]byte(credentials.ServiceAccountKey), oauth2Config.Scopes...)
 		default:
-			tokenSource, err := http_client.NewOAuth2TokenSourceFromConfiguration(oauth2Config)
+			tokenSource, err := http_client.NewOAuth2TokenSourceFromConfiguration(oauth2Config, group)
 			if err != nil {
 				return nil, err
 			}
