@@ -5,7 +5,7 @@ load("@gazelle//:def.bzl", "gazelle")
 
 exports_files(
     [".bazelversion"],
-    visibility = ["@//tools:__pkg__"],
+    visibility = ["//tools:__pkg__"],
 )
 
 # gazelle:go_grpc_compilers @rules_go//proto:go_proto,@rules_go//proto:go_grpc_v2
