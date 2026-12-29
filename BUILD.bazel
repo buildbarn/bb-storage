@@ -3,6 +3,11 @@ load("@com_github_bazelbuild_buildtools//buildifier:def.bzl", "buildifier")
 load("@com_github_buildbarn_bb_storage_npm//:defs.bzl", "npm_link_all_packages")
 load("@gazelle//:def.bzl", "gazelle")
 
+exports_files(
+    [".bazelversion"],
+    visibility = ["//:__pkg__"],
+)
+
 # gazelle:go_grpc_compilers @rules_go//proto:go_proto,@rules_go//proto:go_grpc_v2
 # gazelle:prefix github.com/buildbarn/bb-storage
 # gazelle:proto_import_prefix github.com/buildbarn/bb-storage
