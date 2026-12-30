@@ -50,7 +50,7 @@ func getHTTPRangeHeader(reference *icas.Reference) string {
 // Storage (CAS) backend. Any object requested through this BlobAccess
 // will cause its reference to be loaded from the ICAS, followed by
 // fetching its data from the referenced location.
-func NewReferenceExpandingBlobAccess(indirectContentAddressableStorage blobstore.BlobAccess[*icas.Reference], readInfo cas.ReadInfo, httpClient *http.Client, s3Client cloud_aws.S3Client, gcsClient cloud_gcp.StorageClient, maximumMessageSizeBytes int) blobstore.BlobAccess[*chunk.Chunk] {
+func NewReferenceExpandingBlobAccess(indirectContentAddressableStorage blobstore.BlobAccess[*icas.Reference], readInfo cas.ReadInfo, httpClient *http.Client, s3Client cloud_aws.S3Client, gcsClient cloud_gcp.StorageClient, maximumMessageSizeBytes int) blobstore.BlobAccess[chunk.MaybeChunk] {
 	return &referenceExpandingBlobAccess{
 		indirectContentAddressableStorage: indirectContentAddressableStorage,
 		readInfo:                          readInfo,
@@ -61,17 +61,17 @@ func NewReferenceExpandingBlobAccess(indirectContentAddressableStorage blobstore
 	}
 }
 
-func (ba *referenceExpandingBlobAccess) Get(ctx context.Context, blobDigest digest.Digest) (*chunk.Chunk, error) {
+func (ba *referenceExpandingBlobAccess) Get(ctx context.Context, blobDigest digest.Digest) (chunk.MaybeChunk, error) {
 	// Check that the reference refers to something that can be expanded
 	// into a chunk.
 	if blobDigest.GetSizeBytes() > int64(ba.maximumMessageSizeBytes) {
-		return nil, status.Errorf(codes.InvalidArgument, "Reference size %d exceeds maximum message size %d", blobDigest.GetSizeBytes(), ba.maximumMessageSizeBytes)
+		return chunk.MaybeChunk{}, status.Errorf(codes.InvalidArgument, "Reference size %d exceeds maximum message size %d", blobDigest.GetSizeBytes(), ba.maximumMessageSizeBytes)
 	}
 
 	// Load reference from the ICAS.
 	reference, err := ba.indirectContentAddressableStorage.Get(ctx, blobDigest)
 	if err != nil {
-		return nil, util.StatusWrap(err, "Failed to load reference")
+		return chunk.MaybeChunk{}, util.StatusWrap(err, "Failed to load reference")
 	}
 
 	// Load the object from the appropriate data store.
@@ -81,16 +81,16 @@ func (ba *referenceExpandingBlobAccess) Get(ctx context.Context, blobDigest dige
 		// Download the object through HTTP.
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, medium.HttpUrl, nil)
 		if err != nil {
-			return nil, util.StatusWrapWithCode(err, codes.Internal, "Failed to create HTTP request")
+			return chunk.MaybeChunk{}, util.StatusWrapWithCode(err, codes.Internal, "Failed to create HTTP request")
 		}
 		req.Header.Add("Range", getHTTPRangeHeader(reference))
 		resp, err := ba.httpClient.Do(req)
 		if err != nil {
-			return nil, util.StatusWrap(errToStatus(err), "HTTP request failed")
+			return chunk.MaybeChunk{}, util.StatusWrap(errToStatus(err), "HTTP request failed")
 		}
 		if resp.StatusCode != http.StatusPartialContent {
 			resp.Body.Close()
-			return nil, status.Errorf(codes.Internal, "HTTP request failed with status %#v", resp.Status)
+			return chunk.MaybeChunk{}, status.Errorf(codes.Internal, "HTTP request failed with status %#v", resp.Status)
 		}
 		r = resp.Body
 	case *icas.Reference_S3_:
@@ -101,12 +101,12 @@ func (ba *referenceExpandingBlobAccess) Get(ctx context.Context, blobDigest dige
 			Range:  aws.String(getHTTPRangeHeader(reference)),
 		})
 		if err != nil {
-			return nil, util.StatusWrap(errToStatus(err), "S3 request failed")
+			return chunk.MaybeChunk{}, util.StatusWrap(errToStatus(err), "S3 request failed")
 		}
 		r = getObjectOutput.Body
 	case *icas.Reference_Gcs:
 		if ba.gcsClient == nil {
-			return nil, status.Error(codes.Unimplemented, "No Google Cloud Storage client configured")
+			return chunk.MaybeChunk{}, status.Error(codes.Unimplemented, "No Google Cloud Storage client configured")
 		}
 
 		// Download the object from Google Cloud Storage.
@@ -119,43 +119,43 @@ func (ba *referenceExpandingBlobAccess) Get(ctx context.Context, blobDigest dige
 			Object(medium.Gcs.Object).
 			NewRangeReader(ctx, reference.OffsetBytes, sizeBytes)
 		if err != nil {
-			return nil, util.StatusWrap(errToStatus(err), "Google Cloud Storage request failed")
+			return chunk.MaybeChunk{}, util.StatusWrap(errToStatus(err), "Google Cloud Storage request failed")
 		}
 		r = gcsReader
 	case *icas.Reference_ContentAddressableStorage_:
 		if reference.OffsetBytes != 0 || reference.SizeBytes != 0 {
-			return nil, status.Error(codes.Unimplemented, "Partial reads are not supported by the Content Addressable Storage backend")
+			return chunk.MaybeChunk{}, status.Error(codes.Unimplemented, "Partial reads are not supported by the Content Addressable Storage backend")
 		}
 
 		instanceNameStr := medium.ContentAddressableStorage.InstanceName
 		instanceName, err := digest.NewInstanceName(instanceNameStr)
 		if err != nil {
-			return nil, util.StatusWrapfWithCode(err, codes.Internal, "Invalid instance name %#v", instanceNameStr)
+			return chunk.MaybeChunk{}, util.StatusWrapfWithCode(err, codes.Internal, "Invalid instance name %#v", instanceNameStr)
 		}
 		digestFunctionValue := medium.ContentAddressableStorage.DigestFunction
 		digestFunction, err := instanceName.GetDigestFunction(digestFunctionValue, 0)
 		if err != nil {
-			return nil, util.StatusWrapfWithCode(err, codes.Internal, "Invalid digest function %d", digestFunctionValue)
+			return chunk.MaybeChunk{}, util.StatusWrapfWithCode(err, codes.Internal, "Invalid digest function %d", digestFunctionValue)
 		}
 		referenceDigest, err := digestFunction.NewDigestFromProto(medium.ContentAddressableStorage.BlobDigest)
 		if err != nil {
-			return nil, util.StatusWrapWithCode(err, codes.Internal, "Invalid digest")
+			return chunk.MaybeChunk{}, util.StatusWrapWithCode(err, codes.Internal, "Invalid digest")
 		}
 
 		params, err := ba.readInfo.CDCParametersFetcher.FetchCDCParameters(ctx, referenceDigest.GetInstanceName())
 		if err != nil {
-			return nil, err
+			return chunk.MaybeChunk{}, err
 		}
 		// The CAS backed reader does not require closing, as all
 		// data is stored in memory and no resources are held.
 		// Wrap it to unify the handling of all media below.
 		casReader, err := cas.GetReader(ctx, ba.readInfo.ChunkBytesReader, ba.readInfo.ChunkMappingFetcher, params, referenceDigest, 0)
 		if err != nil {
-			return nil, err
+			return chunk.MaybeChunk{}, err
 		}
 		r = io.NopCloser(casReader)
 	default:
-		return nil, status.Error(codes.Unimplemented, "Reference uses an unsupported medium")
+		return chunk.MaybeChunk{}, status.Error(codes.Unimplemented, "Reference uses an unsupported medium")
 	}
 
 	// TODO: Should we install a RepairFunc that deletes the ICAS entry?
@@ -183,38 +183,38 @@ func (ba *referenceExpandingBlobAccess) Get(ctx context.Context, blobDigest dige
 		compressedData, err := io.ReadAll(io.LimitReader(r, int64(maximumCompressedSize)+1))
 		if err != nil {
 			r.Close()
-			return nil, util.StatusWrap(err, "Failed to read ZSTD compressed data")
+			return chunk.MaybeChunk{}, util.StatusWrap(err, "Failed to read ZSTD compressed data")
 		}
 		if len(compressedData) > maximumCompressedSize {
 			r.Close()
-			return nil, status.Errorf(codes.InvalidArgument, "ZSTD compressed data is larger than the maximum of %d bytes", maximumCompressedSize)
+			return chunk.MaybeChunk{}, status.Errorf(codes.InvalidArgument, "ZSTD compressed data is larger than the maximum of %d bytes", maximumCompressedSize)
 		}
 		data, err = bb_zstd.Decode(compressedData, int(blobDigest.GetSizeBytes()))
 		if err != nil {
 			r.Close()
-			return nil, err
+			return chunk.MaybeChunk{}, err
 		}
 	case remoteexecution.Compressor_DEFLATE:
 		decompressor = flate.NewReader(r)
 	default:
 		r.Close()
-		return nil, status.Error(codes.Unimplemented, "Reference uses an unsupported decompressor")
+		return chunk.MaybeChunk{}, status.Error(codes.Unimplemented, "Reference uses an unsupported decompressor")
 	}
 	if data == nil {
 		var err error
 		if data, err = util.ReadExact(decompressor, blobDigest.GetSizeBytes()); err != nil {
 			r.Close()
-			return nil, err
+			return chunk.MaybeChunk{}, err
 		}
 	}
 	if err := r.Close(); err != nil {
-		return nil, err
+		return chunk.MaybeChunk{}, err
 	}
 
 	// Validate the checksum.
 	c := chunk.NewChunk(data)
 	if computedDigest := c.ComputeDigest(blobDigest.GetDigestFunction()); blobDigest != computedDigest {
-		return nil, status.Errorf(
+		return chunk.MaybeChunk{}, status.Errorf(
 			codes.InvalidArgument,
 			"Buffer has checksum %s, while %s was expected",
 			computedDigest.GetHashString(),
@@ -222,10 +222,10 @@ func (ba *referenceExpandingBlobAccess) Get(ctx context.Context, blobDigest dige
 		)
 	}
 
-	return c, nil
+	return chunk.NewMaybeChunkFromChunk(c), nil
 }
 
-func (referenceExpandingBlobAccess) Put(ctx context.Context, digest digest.Digest, value *chunk.Chunk) error {
+func (referenceExpandingBlobAccess) Put(ctx context.Context, digest digest.Digest, value chunk.MaybeChunk) error {
 	return status.Error(codes.InvalidArgument, "The Indirect Content Addressable Storage can only store references, not data")
 }
 

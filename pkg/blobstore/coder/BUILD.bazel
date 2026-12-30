@@ -8,6 +8,7 @@ go_library(
         "chunk_coder.go",
         "chunk_mapping_coder.go",
         "coder.go",
+        "maybe_chunk_coder.go",
         "proto_coder.go",
         "sha256_suffix_coder.go",
     ],
@@ -28,6 +29,7 @@ go_test(
     srcs = [
         "chunk_coder_test.go",
         "chunk_mapping_coder_test.go",
+        "maybe_chunk_coder_test.go",
     ],
     deps = [
         ":coder",

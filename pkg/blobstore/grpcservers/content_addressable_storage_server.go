@@ -22,7 +22,7 @@ import (
 )
 
 type contentAddressableStorageServer struct {
-	chunkStorage              blobstore.BlobAccess[*chunk.Chunk]
+	chunkStorage              blobstore.BlobAccess[chunk.MaybeChunk]
 	chunkMappingStorage       blobstore.BlobAccess[chunk.Mapping]
 	chunkMappingFetcher       chunk.MappingFetcher
 	cdcParametersFetcher      capabilities.CDCParametersFetcher
@@ -35,7 +35,7 @@ type contentAddressableStorageServer struct {
 
 // NewContentAddressableStorageServer creates a GRPC service for serving
 // the contents of a Bazel Content Addressable Storage (CAS) to Bazel.
-func NewContentAddressableStorageServer(chunkStorage blobstore.BlobAccess[*chunk.Chunk], chunkMappingStorage blobstore.BlobAccess[chunk.Mapping], cdcParametersFetcher capabilities.CDCParametersFetcher, readerPutter cas.ReaderPutter, getChunkMappingAuthorizer, putChunkMappingAuthorizer auth.Authorizer, maximumMessageSizeBytes int64, maximumChunkCount int) remoteexecution.ContentAddressableStorageServer {
+func NewContentAddressableStorageServer(chunkStorage blobstore.BlobAccess[chunk.MaybeChunk], chunkMappingStorage blobstore.BlobAccess[chunk.Mapping], cdcParametersFetcher capabilities.CDCParametersFetcher, readerPutter cas.ReaderPutter, getChunkMappingAuthorizer, putChunkMappingAuthorizer auth.Authorizer, maximumMessageSizeBytes int64, maximumChunkCount int) remoteexecution.ContentAddressableStorageServer {
 	return &contentAddressableStorageServer{
 		chunkStorage:              chunkStorage,
 		chunkMappingStorage:       chunkMappingStorage,
@@ -118,7 +118,8 @@ func (s *contentAddressableStorageServer) readBlobFromBatch(ctx context.Context,
 	var buf bytes.Buffer
 	buf.Grow(int(blobDigest.GetSizeBytes()))
 	for i := range chunkMapping.Length() {
-		c, err := s.chunkStorage.Get(ctx, chunkMapping.GetDigestAtIndex(instanceName, i))
+		chunkDigest := chunkMapping.GetDigestAtIndex(instanceName, i)
+		c, err := s.chunkStorage.Get(ctx, chunkDigest)
 		if err != nil {
 			return nil, err
 		}
@@ -255,7 +256,7 @@ func (s *contentAddressableStorageServer) updateChunk(ctx context.Context, d dig
 	// We can't reuse the compression here as it comes from an untrusted
 	// client. Even if it represents the correct blob it could still be
 	// an arbitrarily poor compression.
-	if err := s.chunkStorage.Put(ctx, d, c); err != nil {
+	if err := s.chunkStorage.Put(ctx, d, chunk.NewMaybeChunkFromChunk(c)); err != nil {
 		return util.StatusWrap(err, "Failed to save chunk")
 	}
 	return nil

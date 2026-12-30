@@ -17,7 +17,7 @@ import (
 // larger digests are looked up in the Chunk Mapping Storage (CMS). All
 // digests must belong to the instance name that the CDC parameters were
 // fetched for.
-func FindMissing(ctx context.Context, chunkStorage blobstore.BlobAccess[*chunk.Chunk], chunkMappingStorage blobstore.BlobAccess[chunk.Mapping], params *remoteexecution.RepMaxCdcParams, digests digest.Set) (digest.Set, error) {
+func FindMissing(ctx context.Context, chunkStorage blobstore.BlobAccess[chunk.MaybeChunk], chunkMappingStorage blobstore.BlobAccess[chunk.Mapping], params *remoteexecution.RepMaxCdcParams, digests digest.Set) (digest.Set, error) {
 	smallDigests := digest.NewSetBuilder(digests.Length())
 	largeDigests := digest.NewSetBuilder(digests.Length())
 	for _, d := range digests.Items() {

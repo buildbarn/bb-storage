@@ -7,6 +7,7 @@ go_library(
         "chunk.go",
         "mapping.go",
         "mapping_fetcher.go",
+        "maybe_chunk.go",
         "new_reader_from_digests.go",
     ],
     importpath = "github.com/buildbarn/bb-storage/pkg/blobstore/chunk",
@@ -30,6 +31,7 @@ go_test(
     srcs = [
         "chunk_test.go",
         "mapping_test.go",
+        "maybe_chunk_test.go",
         "new_reader_from_digests_test.go",
     ],
     deps = [

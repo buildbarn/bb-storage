@@ -183,9 +183,11 @@ func TestReferenceExpandingBlobAccessGet(t *testing.T) {
 			},
 		)
 
-		chunk, err := blobAccess.Get(ctx, helloDigest)
+		mc, err := blobAccess.Get(ctx, helloDigest)
 		require.NoError(t, err)
-		data := chunk.GetBytes()
+		c, err := mc.GetChunk()
+		require.NoError(t, err)
+		data := c.GetBytes()
 		require.Equal(t, []byte("Hello"), data)
 	})
 
@@ -336,9 +338,11 @@ func TestReferenceExpandingBlobAccessGet(t *testing.T) {
 		})
 		body.EXPECT().Close()
 
-		chunk, err := blobAccess.Get(ctx, helloDigest)
+		mc, err := blobAccess.Get(ctx, helloDigest)
 		require.NoError(t, err)
-		data := chunk.GetBytes()
+		c, err := mc.GetChunk()
+		require.NoError(t, err)
+		data := c.GetBytes()
 		require.Equal(t, []byte("Hello"), data)
 	})
 
@@ -379,9 +383,11 @@ func TestReferenceExpandingBlobAccessGet(t *testing.T) {
 			AnyTimes()
 		body.EXPECT().Close()
 
-		chunk, err := blobAccess.Get(ctx, aaaDigest)
+		mc, err := blobAccess.Get(ctx, aaaDigest)
 		require.NoError(t, err)
-		data := chunk.GetBytes()
+		c, err := mc.GetChunk()
+		require.NoError(t, err)
+		data := c.GetBytes()
 		require.Equal(t, []byte("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), data)
 	})
 
@@ -408,9 +414,11 @@ func TestReferenceExpandingBlobAccessGet(t *testing.T) {
 		body := io.NopCloser(bytes.NewReader([]byte("Hello")))
 		objectHandle.EXPECT().NewRangeReader(ctx, int64(3), int64(-1)).Return(body, nil)
 
-		chunk, err := blobAccess.Get(ctx, helloDigest)
+		mc, err := blobAccess.Get(ctx, helloDigest)
 		require.NoError(t, err)
-		data := chunk.GetBytes()
+		c, err := mc.GetChunk()
+		require.NoError(t, err)
+		data := c.GetBytes()
 		require.Equal(t, []byte("Hello"), data)
 	})
 
@@ -442,9 +450,11 @@ func TestReferenceExpandingBlobAccessGet(t *testing.T) {
 			digest.MustNewDigest("instance/name", remoteexecution.DigestFunction_SHA256, "185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969", 5),
 		).Return([]byte("Hello"), nil)
 
-		chunk, err := blobAccess.Get(ctx, helloDigest)
+		mc, err := blobAccess.Get(ctx, helloDigest)
 		require.NoError(t, err)
-		data := chunk.GetBytes()
+		c, err := mc.GetChunk()
+		require.NoError(t, err)
+		data := c.GetBytes()
 		require.Equal(t, []byte("Hello"), data)
 	})
 
@@ -483,9 +493,11 @@ func TestReferenceExpandingBlobAccessGet(t *testing.T) {
 			digest.MustNewDigest("instance/name", remoteexecution.DigestFunction_SHA1, "a6cf72f4c7f42afde230ac461d5c7b9e25838530", 21),
 		).Return(dataResponse, nil)
 
-		chunk, err := blobAccess.Get(ctx, aaaDigest)
+		mc, err := blobAccess.Get(ctx, aaaDigest)
 		require.NoError(t, err)
-		data := chunk.GetBytes()
+		c, err := mc.GetChunk()
+		require.NoError(t, err)
+		data := c.GetBytes()
 		require.Equal(t, []byte("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), data)
 	})
 }
@@ -525,7 +537,7 @@ func TestReferenceExpandingBlobAccessPut(t *testing.T) {
 					"8b1a9953c4611296a827abf8c47804d7",
 					5,
 				),
-				chunk.NewChunk([]byte("Hello")),
+				chunk.NewMaybeChunkFromChunk(chunk.NewChunk([]byte("Hello"))),
 			),
 		)
 	})

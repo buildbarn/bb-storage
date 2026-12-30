@@ -25,7 +25,7 @@ type replicator struct {
 	sourceChunkMappingStorage blobstore.BlobAccess[chunk.Mapping]
 	sourceChunkMappingFetcher chunk.MappingFetcher
 	sourceCdcParamsFetcher    capabilities.CDCParametersFetcher
-	sinkChunkStorage          blobstore.BlobAccess[*chunk.Chunk]
+	sinkChunkStorage          blobstore.BlobAccess[chunk.MaybeChunk]
 	sinkChunkMappingStorage   blobstore.BlobAccess[chunk.Mapping]
 	sinkCdcParamsFetcher      capabilities.CDCParametersFetcher
 	instanceName              digest.InstanceName
@@ -40,7 +40,7 @@ func NewReplicator(
 	sourceChunkMappingStorage blobstore.BlobAccess[chunk.Mapping],
 	sourceChunkMappingFetcher chunk.MappingFetcher,
 	sourceCdcParamsFetcher capabilities.CDCParametersFetcher,
-	sinkChunkStorage blobstore.BlobAccess[*chunk.Chunk],
+	sinkChunkStorage blobstore.BlobAccess[chunk.MaybeChunk],
 	sinkChunkMappingStorage blobstore.BlobAccess[chunk.Mapping],
 	sinkCdcParamsFetcher capabilities.CDCParametersFetcher,
 	instanceName digest.InstanceName,

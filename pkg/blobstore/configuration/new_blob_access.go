@@ -53,7 +53,7 @@ type ContentAddressableStorageInfo struct {
 	cas.ReadInfo
 	// ChunkStorage (CS) is the underlying blob access for chunks of the
 	// CAS.
-	ChunkStorage blobstore.BlobAccess[*chunk.Chunk]
+	ChunkStorage blobstore.BlobAccess[chunk.MaybeChunk]
 	// ChunkMappingStorage (CMS) is the underlying blob access for chunk
 	// mappings of the CAS.
 	ChunkMappingStorage blobstore.BlobAccess[chunk.Mapping]

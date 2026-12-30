@@ -71,7 +71,7 @@ func TestCSBlobAccessPut(t *testing.T) {
 
 		testutil.RequireEqualStatus(t,
 			status.Error(codes.Internal, "Failed to create outgoing connection"),
-			blobAccess.Put(ctx, blobDigest, chunk.NewChunk([]byte("Hello"))))
+			blobAccess.Put(ctx, blobDigest, chunk.NewMaybeChunkFromChunk(chunk.NewChunk([]byte("Hello")))))
 	})
 
 	t.Run("ServerFailure", func(t *testing.T) {
@@ -94,7 +94,7 @@ func TestCSBlobAccessPut(t *testing.T) {
 
 		testutil.RequireEqualStatus(t,
 			status.Error(codes.Unavailable, "Disk on fire"),
-			blobAccess.Put(ctx, blobDigest, chunk.NewChunk([]byte("Hello"))))
+			blobAccess.Put(ctx, blobDigest, chunk.NewMaybeChunkFromChunk(chunk.NewChunk([]byte("Hello")))))
 	})
 
 	t.Run("Success", func(t *testing.T) {
@@ -125,7 +125,7 @@ func TestCSBlobAccessPut(t *testing.T) {
 			return nil
 		})
 
-		err := blobAccess.Put(ctx, blobDigest, chunk.NewChunk([]byte("Hello")))
+		err := blobAccess.Put(ctx, blobDigest, chunk.NewMaybeChunkFromChunk(chunk.NewChunk([]byte("Hello"))))
 		require.NoError(t, err)
 	})
 }
@@ -163,9 +163,11 @@ func TestCSBlobAccessGet(t *testing.T) {
 			return nil
 		})
 
-		chunk, err := blobAccess.Get(ctx, blobDigest)
+		mc, err := blobAccess.Get(ctx, blobDigest)
 		require.NoError(t, err)
-		data := chunk.GetBytes()
+		c, err := mc.GetChunk()
+		require.NoError(t, err)
+		data := c.GetBytes()
 		require.Equal(t, []byte("Hello"), data)
 	})
 
@@ -356,7 +358,7 @@ func TestCSBlobAccessPutWithCompression(t *testing.T) {
 			return nil
 		})
 
-		err := blobAccess.Put(ctx, blobDigest, chunk.NewChunk(largeData))
+		err := blobAccess.Put(ctx, blobDigest, chunk.NewMaybeChunkFromChunk(chunk.NewChunk(largeData)))
 		require.NoError(t, err)
 	})
 }
@@ -404,9 +406,11 @@ func TestCSBlobAccessGetWithCompression(t *testing.T) {
 			return nil
 		})
 
-		chunk, err := blobAccess.Get(ctx, largeDigest)
+		mc, err := blobAccess.Get(ctx, largeDigest)
 		require.NoError(t, err)
-		data := chunk.GetBytes()
+		c, err := mc.GetChunk()
+		require.NoError(t, err)
+		data := c.GetBytes()
 		require.Equal(t, expectedData, data)
 	})
 }

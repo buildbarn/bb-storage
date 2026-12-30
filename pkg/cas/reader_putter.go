@@ -29,12 +29,12 @@ type ReaderPutter interface {
 }
 
 type readerPutter struct {
-	chunkStorage        blobstore.BlobAccess[*chunk.Chunk]
+	chunkStorage        blobstore.BlobAccess[chunk.MaybeChunk]
 	chunkMappingStorage blobstore.BlobAccess[chunk.Mapping]
 }
 
 // NewReaderPutter creates a ReaderPutter that writes to the CAS.
-func NewReaderPutter(chunkStorage blobstore.BlobAccess[*chunk.Chunk], chunkMappingStorage blobstore.BlobAccess[chunk.Mapping]) ReaderPutter {
+func NewReaderPutter(chunkStorage blobstore.BlobAccess[chunk.MaybeChunk], chunkMappingStorage blobstore.BlobAccess[chunk.Mapping]) ReaderPutter {
 	return &readerPutter{
 		chunkStorage:        chunkStorage,
 		chunkMappingStorage: chunkMappingStorage,
@@ -65,7 +65,7 @@ func (rp *readerPutter) PutReader(ctx context.Context, d digest.Digest, r io.Rea
 				return err
 			}
 			if !missing.Empty() {
-				if err := rp.chunkStorage.Put(ctx, d, c); err != nil {
+				if err := rp.chunkStorage.Put(ctx, d, chunk.NewMaybeChunkFromChunk(c)); err != nil {
 					return util.StatusWrap(err, "Failed to save chunk")
 				}
 			}
@@ -115,7 +115,7 @@ func (rp *readerPutter) PutReader(ctx context.Context, d digest.Digest, r io.Rea
 		}
 		if !missing.Empty() {
 			// The calculated chunk was not present in Chunk Storage.
-			if err := rp.chunkStorage.Put(ctx, chunkDigest, c); err != nil {
+			if err := rp.chunkStorage.Put(ctx, chunkDigest, chunk.NewMaybeChunkFromChunk(c)); err != nil {
 				return util.StatusWrap(err, "Failed to save chunk")
 			}
 		}

@@ -37,7 +37,7 @@ var testCDCParams = &remoteexecution.RepMaxCdcParams{
 func TestChunkMappingValidatingBlobAccessGetServesStoredMapping(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 	chunkBytesReader := mock.NewMockReader[[]byte](ctrl)
@@ -59,7 +59,7 @@ func TestChunkMappingValidatingBlobAccessGetServesStoredMapping(t *testing.T) {
 func TestChunkMappingValidatingBlobAccessGetMissingBlob(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 	chunkBytesReader := mock.NewMockReader[[]byte](ctrl)
@@ -78,7 +78,7 @@ func TestChunkMappingValidatingBlobAccessGetMissingBlob(t *testing.T) {
 func TestChunkMappingValidatingBlobAccessPutManualSplice(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 	chunkBytesReader := mock.NewMockReader[[]byte](ctrl)
@@ -119,7 +119,7 @@ func TestChunkMappingValidatingBlobAccessPutManualSplice(t *testing.T) {
 func TestChunkMappingValidatingBlobAccessPutCanonicalization(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 	chunkBytesReader := mock.NewMockReader[[]byte](ctrl)
@@ -163,7 +163,7 @@ func TestChunkMappingValidatingBlobAccessPutCanonicalization(t *testing.T) {
 func TestChunkMappingValidatingBlobAccessPutMissingChunk(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 	chunkBytesReader := mock.NewMockReader[[]byte](ctrl)
@@ -189,7 +189,7 @@ func TestChunkMappingValidatingBlobAccessPutMissingChunk(t *testing.T) {
 func TestChunkMappingValidatingBlobAccessPutMatchingStoredMapping(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 	chunkBytesReader := mock.NewMockReader[[]byte](ctrl)
@@ -226,7 +226,7 @@ func TestChunkMappingValidatingBlobAccessPutMatchingStoredMapping(t *testing.T) 
 func TestChunkMappingValidatingBlobAccessPutStoredMappingDiffers(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 	chunkBytesReader := mock.NewMockReader[[]byte](ctrl)
@@ -271,7 +271,7 @@ func TestChunkMappingValidatingBlobAccessPutStoredMappingDiffers(t *testing.T) {
 func TestChunkMappingValidatingBlobAccessPutRepeatedChunks(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 	chunkBytesReader := mock.NewMockReader[[]byte](ctrl)
@@ -313,7 +313,7 @@ func TestChunkMappingValidatingBlobAccessPutRepeatedChunks(t *testing.T) {
 func TestChunkMappingValidatingBlobAccessPutValidatedPassthrough(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
 
-	chunkStorage := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+	chunkStorage := mock.NewMockBlobAccess[chunk.MaybeChunk](ctrl)
 	chunkMappingStorage := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
 	cdcParametersFetcher := mock.NewMockCDCParametersFetcher(ctrl)
 	chunkBytesReader := mock.NewMockReader[[]byte](ctrl)
