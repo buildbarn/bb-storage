@@ -651,6 +651,10 @@
             {
                "name": "Golint",
                "run": "bazel run @org_golang_x_lint//golint -- -set_exit_status $(pwd)/..."
+            },
+            {
+               "name": "Golangci-lint (rules_lint)",
+               "run": "bazel build --config=lint --@rules_lint//lint:fail_on_violation --keep_going //..."
             }
          ]
       },
