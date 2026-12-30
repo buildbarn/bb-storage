@@ -39,7 +39,7 @@ func UnmarshalConfigurationFromFile(path string, configuration proto.Message) er
 		vm.ExtVar(parts[0], parts[1])
 	}
 
-	jsonnetOutput, err := vm.EvaluateSnippet(path, string(jsonnetInput))
+	jsonnetOutput, err := vm.EvaluateAnonymousSnippet(path, string(jsonnetInput))
 	if err != nil {
 		return StatusWrapf(err, "Failed to evaluate configuration")
 	}

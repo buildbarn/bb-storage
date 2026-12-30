@@ -8,7 +8,6 @@ import (
 	"sync"
 
 	"github.com/buildbarn/bb-storage/pkg/program"
-	configuration "github.com/buildbarn/bb-storage/pkg/proto/configuration/grpc"
 	grpcpb "github.com/buildbarn/bb-storage/pkg/proto/configuration/grpc"
 	"github.com/buildbarn/bb-storage/pkg/util"
 	grpc_prometheus "github.com/grpc-ecosystem/go-grpc-middleware/providers/prometheus"
@@ -47,7 +46,7 @@ type serverRelayConfigWithGrpcClient struct {
 // based on a configuration stored in a list of Protobuf messages. It
 // then lets all of these gRPC servers listen on the network addresses
 // of UNIX socket paths provided.
-func NewServersFromConfigurationAndServe(configurations []*configuration.ServerConfiguration, registrationFunc func(grpc.ServiceRegistrar), group program.Group, grpcClientFactory ClientFactory) error {
+func NewServersFromConfigurationAndServe(configurations []*grpcpb.ServerConfiguration, registrationFunc func(grpc.ServiceRegistrar), group program.Group, grpcClientFactory ClientFactory) error {
 	for _, configuration := range configurations {
 		// Create an authenticator for requests.
 		authenticator, needsPeerTransportCredentials, requestTLSClientCertificate, err := NewAuthenticatorFromConfiguration(configuration.AuthenticationPolicy, group, grpcClientFactory)

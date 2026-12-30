@@ -25,7 +25,7 @@ func TestLazyClientDialer(t *testing.T) {
 	t.Run("DoNothing", func(t *testing.T) {
 		// No actual client connection should be created if no
 		// RPCs are performed.
-		_, err := clientDialer(ctx, "hello", grpc.WithBlock())
+		_, err := clientDialer(ctx, "hello", grpc.EmptyDialOption{})
 		require.NoError(t, err)
 	})
 

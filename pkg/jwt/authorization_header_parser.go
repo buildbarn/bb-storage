@@ -23,7 +23,7 @@ import (
 const AuthorizationHeaderName = "Authorization"
 
 // Pattern of authorization headers from which to extract a JSON Web Token.
-var jwtHeaderPattern = regexp.MustCompile("^Bearer\\s+(([-_a-zA-Z0-9]+)\\.([-_a-zA-Z0-9]+))\\.([-_a-zA-Z0-9]+)$")
+var jwtHeaderPattern = regexp.MustCompile(`^Bearer\s+(([-_a-zA-Z0-9]+)\.([-_a-zA-Z0-9]+))\.([-_a-zA-Z0-9]+)$`)
 
 type response struct {
 	notBefore      time.Time
