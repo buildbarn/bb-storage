@@ -4,6 +4,7 @@ import (
 	"crypto/x509"
 
 	"github.com/buildbarn/bb-storage/pkg/clock"
+	"github.com/buildbarn/bb-storage/pkg/eviction"
 	"github.com/buildbarn/bb-storage/pkg/jmespath"
 	"github.com/buildbarn/bb-storage/pkg/program"
 	pb "github.com/buildbarn/bb-storage/pkg/proto/configuration/x509"
@@ -29,10 +30,23 @@ func NewClientCertificateVerifierFromConfiguration(configuration *pb.ClientCerti
 	if err != nil {
 		return nil, util.StatusWrap(err, "Failed to compile metadata extraction JMESPath expression")
 	}
+	evictionSet, err := eviction.NewSetFromConfiguration[ClientCertificateVerifierCacheKey](configuration.CacheReplacementPolicy)
+	if err != nil {
+		return nil, util.StatusWrap(err, "Cache replacement policy for client certificate verification")
+	}
+	maximumCacheDuration := configuration.MaximumCacheDuration
+	if configuration.MaximumCacheSize > 0 {
+		if err := maximumCacheDuration.CheckValid(); err != nil {
+			return nil, util.StatusWrapWithCode(err, codes.InvalidArgument, "Invalid maximum cache duration")
+		}
+	}
 	return NewClientCertificateVerifier(
 		clientCAs,
 		clock.SystemClock,
 		validator,
 		metadataExtractor,
+		eviction.NewMetricsSet(evictionSet, "ClientCertificateVerifier"),
+		int(configuration.MaximumCacheSize),
+		maximumCacheDuration.AsDuration(),
 	), nil
 }

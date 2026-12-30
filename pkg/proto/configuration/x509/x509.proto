@@ -2,7 +2,9 @@ syntax = "proto3";
 
 package buildbarn.configuration.x509;
 
+import "github.com/buildbarn/bb-storage/pkg/proto/configuration/eviction/eviction.proto";
 import "github.com/buildbarn/bb-storage/pkg/proto/configuration/jmespath/jmespath.proto";
+import "google/protobuf/duration.proto";
 
 option go_package = "github.com/buildbarn/bb-storage/pkg/proto/configuration/x509";
 
@@ -64,4 +66,23 @@ message ClientCertificateVerifierConfiguration {
   //     `{}`
   buildbarn.configuration.jmespath.Expression
       metadata_extraction_jmespath_expression = 3;
+
+  // Maximum number of successfully verified certificate chains to cache
+  // in memory, together with the authentication metadata extracted from
+  // them. Clients that issue many requests over the same connection,
+  // such as workers fetching inputs, otherwise cause the chain to be
+  // verified and both JMESPath expressions to be evaluated for every
+  // request. Zero disables the cache.
+  int32 maximum_cache_size = 4;
+
+  // The cache replacement policy that should be applied to the cache.
+  // It is advised that this is set to LEAST_RECENTLY_USED.
+  buildbarn.configuration.eviction.CacheReplacementPolicy
+      cache_replacement_policy = 5;
+
+  // Maximum amount of time a verified chain is cached. Entries also
+  // expire when the first certificate in the chain does. If the
+  // JMESPath expressions read files, keep this short, as cached
+  // results do not observe changes to those files.
+  google.protobuf.Duration maximum_cache_duration = 6;
 }
