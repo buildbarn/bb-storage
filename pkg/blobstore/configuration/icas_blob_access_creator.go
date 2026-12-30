@@ -1,6 +1,7 @@
 package configuration
 
 import (
+	remoteexecution "github.com/bazelbuild/remote-apis/build/bazel/remote/execution/v2"
 	"github.com/buildbarn/bb-storage/pkg/blobstore"
 	"github.com/buildbarn/bb-storage/pkg/blobstore/coder"
 	"github.com/buildbarn/bb-storage/pkg/blobstore/grpcclients"
@@ -31,8 +32,8 @@ func NewICASBlobAccessCreator(grpcClientFactory grpc.ClientFactory, maximumMessa
 	}
 }
 
-func (icasBlobAccessCreator) GetDefaultCapabilitiesProvider() capabilities.Provider {
-	return nil
+func (icasBlobAccessCreator) GetDefaultCapabilitiesProvider(*remoteexecution.RepMaxCdcParams) (capabilities.Provider, error) {
+	return nil, nil
 }
 
 func (icasBlobAccessCreator) GetBinaryCoder() coder.Coder[*icas.Reference, []byte] {

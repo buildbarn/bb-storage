@@ -1,6 +1,7 @@
 package configuration
 
 import (
+	remoteexecution "github.com/bazelbuild/remote-apis/build/bazel/remote/execution/v2"
 	"github.com/buildbarn/bb-storage/pkg/blobstore"
 	"github.com/buildbarn/bb-storage/pkg/blobstore/chunk"
 	"github.com/buildbarn/bb-storage/pkg/blobstore/chunkmappingvalidating"
@@ -41,8 +42,8 @@ func (cmsBlobAccessCreator) GetStorageTypeName() string {
 	return "cms"
 }
 
-func (cmsBlobAccessCreator) GetDefaultCapabilitiesProvider() capabilities.Provider {
-	return nil
+func (cmsBlobAccessCreator) GetDefaultCapabilitiesProvider(*remoteexecution.RepMaxCdcParams) (capabilities.Provider, error) {
+	return nil, nil
 }
 
 func (cmsBlobAccessCreator) GetBinaryCoder() coder.Coder[chunk.Mapping, []byte] {

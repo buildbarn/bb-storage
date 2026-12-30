@@ -687,14 +687,15 @@ message LocalBlobAccessConfiguration {
   bool hierarchical_instance_names = 14;
 
   // The chunking parameters advertised via GetCapabilities. Required
-  // for local Chunk Storage backends that serve GetCapabilities. A
-  // backend used only as the fast side of read_caching may omit them.
+  // for leaf Chunk Storage (CS) backends that serve GetCapabilities. A
+  // backend used only as e.g. the fast side of read_caching may omit
+  // them.
   //
   // Adding the chunking parameters does not make the underlying
   // blobstore enforce the chunking parameters or implement the split
-  // and splice blob. There must be a configured Chunk Mapping Storage with
-  // an outer ChunkValidatingBlobAccess that has view of the entire
-  // Content Addressable Storage (CAS).
+  // and splice blob. There must be a configured Chunk Mapping Storage
+  // with an outer ChunkMappingValidatingBlobAccess that has view of the
+  // entire Content Addressable Storage (CAS).
   //
   // This option is only supported for the CS.
   build.bazel.remote.execution.v2.RepMaxCdcParams chunking_parameters = 15;
@@ -960,6 +961,20 @@ message ReadCanaryingBlobAccessConfiguration {
 message ZIPBlobAccessConfiguration {
   // Path of the ZIP file.
   string path = 1;
+
+  // The chunking parameters advertised via GetCapabilities. Required
+  // for leaf Chunk Storage (CS) backends that serve GetCapabilities. A
+  // backend used only as e.g. the fast side of read_caching may omit
+  // them.
+  //
+  // Adding the chunking parameters does not make the underlying
+  // blobstore enforce the chunking parameters or implement the split
+  // and splice blob. There must be a configured Chunk Mapping Storage
+  // with an outer ChunkMappingValidatingBlobAccess that has view of the
+  // entire Content Addressable Storage (CAS).
+  //
+  // This option is only supported for the CS.
+  build.bazel.remote.execution.v2.RepMaxCdcParams chunking_parameters = 2;
 }
 
 message WithLabelsBlobAccessConfiguration {

@@ -53,8 +53,8 @@ func (acBlobAccessCreator) GetStorageTypeName() string {
 	return "ac"
 }
 
-func (acBlobAccessCreator) GetDefaultCapabilitiesProvider() capabilities.Provider {
-	return acCapabilitiesProvider
+func (acBlobAccessCreator) GetDefaultCapabilitiesProvider(*remoteexecution.RepMaxCdcParams) (capabilities.Provider, error) {
+	return acCapabilitiesProvider, nil
 }
 
 func (acBlobAccessCreator) GetBinaryCoder() coder.Coder[*remoteexecution.ActionResult, []byte] {
