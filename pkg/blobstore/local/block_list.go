@@ -1,6 +1,8 @@
 package local
 
 import (
+	"time"
+
 	"github.com/buildbarn/bb-storage/pkg/digest"
 )
 
@@ -50,4 +52,11 @@ type BlockList interface {
 
 	// Put a new blob in a given block in the BlockList.
 	Put(blockIndex int, sizeBytes int64) BlockListPutWriter
+}
+
+// InitialBlockInfo contains information on a block that was restored
+// from persistent state when a BlockList was created.
+type InitialBlockInfo struct {
+	// The time at which the block was originally created.
+	CreationTime time.Time
 }

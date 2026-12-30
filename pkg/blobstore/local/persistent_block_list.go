@@ -1,12 +1,16 @@
 package local
 
 import (
+	"time"
+
+	"github.com/buildbarn/bb-storage/pkg/clock"
 	"github.com/buildbarn/bb-storage/pkg/digest"
 	pb "github.com/buildbarn/bb-storage/pkg/proto/blobstore/local"
 	"github.com/buildbarn/bb-storage/pkg/random"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // errClosedForWriting is an error code to indicate that the BlockList does not
@@ -49,6 +53,7 @@ func (nc *notificationChannel) unblock() {
 type persistentBlockInfo struct {
 	block         Block
 	blockLocation *pb.BlockLocation
+	creationTime  time.Time
 
 	// The offsets at which new data needs to be stored, the highest
 	// offset at which writes actually completed and how much of it
@@ -74,6 +79,7 @@ type persistentBlockInfo struct {
 // its blocks to be accessed after restarts.
 type PersistentBlockList struct {
 	blockAllocator BlockAllocator
+	clock          clock.Clock
 	// When closedForWriting is set, BlockList will return errClosedForWriting
 	// for all future calls to PushBack and Put. This also applies to any
 	// ongoing calls. closedForWriting can only transition from false to true.
@@ -130,15 +136,18 @@ type PersistentBlockList struct {
 // state can be persisted. This makes it possible to preserve the
 // contents of FlatBlobAccess and HierarchicalCASBlobAccess across
 // restarts.
-func NewPersistentBlockList(blockAllocator BlockAllocator, initialOldestEpochID uint32, initialBlocks []*pb.BlockState) (*PersistentBlockList, int) {
+func NewPersistentBlockList(blockAllocator BlockAllocator, clock clock.Clock, initialOldestEpochID uint32, initialBlocks []*pb.BlockState) (*PersistentBlockList, []InitialBlockInfo) {
 	bl := &PersistentBlockList{
 		blockAllocator: blockAllocator,
+		clock:          clock,
 
 		blockPutWakeup:     newNotificationChannel(),
 		blockReleaseWakeup: newNotificationChannel(),
 	}
 
 	// Attempt to restore blocks from a previous run.
+	now := clock.Now()
+	var restoredBlocks []InitialBlockInfo
 	for _, blockState := range initialBlocks {
 		block, found := blockAllocator.NewBlockAtLocation(blockState.BlockLocation, blockState.WriteOffsetBytes)
 		if !found {
@@ -153,13 +162,25 @@ func NewPersistentBlockList(blockAllocator BlockAllocator, initialOldestEpochID 
 			bl.epochLastAbsoluteBlockIndex = append(bl.epochLastAbsoluteBlockIndex, len(bl.blocks))
 		}
 
+		// Persistent state written by older versions does not
+		// contain creation times. Assume such blocks were
+		// created just now.
+		creationTime := now
+		if blockState.CreationTime.CheckValid() == nil {
+			creationTime = blockState.CreationTime.AsTime()
+		}
+
 		bl.blocks = append(bl.blocks, persistentBlockInfo{
 			block:                    block,
 			blockLocation:            blockState.BlockLocation,
+			creationTime:             creationTime,
 			writtenOffsetBytes:       blockState.WriteOffsetBytes,
 			synchronizingOffsetBytes: blockState.WriteOffsetBytes,
 			synchronizedOffsetBytes:  blockState.WriteOffsetBytes,
 			epochCount:               len(blockState.EpochHashSeeds),
+		})
+		restoredBlocks = append(restoredBlocks, InitialBlockInfo{
+			CreationTime: creationTime,
 		})
 	}
 
@@ -167,7 +188,7 @@ func NewPersistentBlockList(blockAllocator BlockAllocator, initialOldestEpochID 
 	bl.oldestEpochID = initialOldestEpochID
 	bl.synchronizingEpochs = len(bl.epochHashSeeds)
 	bl.synchronizedEpochs = len(bl.epochHashSeeds)
-	return bl, len(bl.blocks)
+	return bl, restoredBlocks
 }
 
 var (
@@ -258,6 +279,7 @@ func (bl *PersistentBlockList) PushBack() error {
 	bl.blocks = append(bl.blocks, persistentBlockInfo{
 		block:         block,
 		blockLocation: location,
+		creationTime:  bl.clock.Now(),
 	})
 	return nil
 }
@@ -413,6 +435,7 @@ func (bl *PersistentBlockList) GetPersistentState() (uint32, []*pb.BlockState) {
 			BlockLocation:    bl.blocks[blockIndex].blockLocation,
 			WriteOffsetBytes: bl.blocks[blockIndex].synchronizedOffsetBytes,
 			EpochHashSeeds:   bl.epochHashSeeds[firstEpochIndex:lastEpochIndex],
+			CreationTime:     timestamppb.New(bl.blocks[blockIndex].creationTime),
 		})
 	}
 

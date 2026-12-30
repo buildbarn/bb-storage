@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package buildbarn.blobstore.local;
 
+import "google/protobuf/timestamp.proto";
+
 option go_package = "github.com/buildbarn/bb-storage/pkg/proto/blobstore/local";
 
 message BlockLocation {
@@ -28,6 +30,10 @@ message BlockState {
 
   // The location at which this block is stored on the block device.
   BlockLocation block_location = 4;
+
+  // The time at which this block was created. This is used to compute
+  // the worst-case retention of the data store after restarts.
+  google.protobuf.Timestamp creation_time = 5;
 }
 
 message PersistentState {
