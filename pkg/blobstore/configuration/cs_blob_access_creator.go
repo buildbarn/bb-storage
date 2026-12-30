@@ -57,10 +57,30 @@ func (csBlobAccessCreator) GetBaseDigestKeyFormat() digest.KeyFormat {
 	return digest.KeyWithoutInstance
 }
 
-func (csBlobAccessCreator) GetDefaultCapabilitiesProvider() capabilities.Provider {
-	// A backend used only as e.g. a read cache doesn't need chunking
-	// parameters. Only report an error if queried for capabilities.
-	return unconfiguredCSCapabilitiesProvider{}
+func (csBlobAccessCreator) GetDefaultCapabilitiesProvider(chunkingParameters *remoteexecution.RepMaxCdcParams) (capabilities.Provider, error) {
+	if chunkingParameters == nil {
+		// A backend used only as e.g. a read cache doesn't need
+		// chunking parameters. Return a provider that returns an error
+		// if queried at runtime.
+		return unconfiguredCSCapabilitiesProvider{}, nil
+	}
+	if chunkingParameters.MinChunkSizeBytes < 64 {
+		return nil, status.Errorf(codes.InvalidArgument, "Chunking parameters must have a minimum chunk size of at least 64 bytes, got %d", chunkingParameters.MinChunkSizeBytes)
+	}
+	if chunkingParameters.MinChunkSizeBytes > capabilities.LargestAcceptableMinChunkSizeBytes {
+		return nil, status.Errorf(codes.InvalidArgument, "Min chunk size of %d bytes larger than maximum of %d bytes", chunkingParameters.MinChunkSizeBytes, capabilities.LargestAcceptableMinChunkSizeBytes)
+	}
+	if chunkingParameters.HorizonSizeBytes > capabilities.LargestAcceptableHorizonSizeBytes {
+		return nil, status.Errorf(codes.InvalidArgument, "Horizon size of %d bytes larger than maximum of %d bytes", chunkingParameters.HorizonSizeBytes, capabilities.LargestAcceptableHorizonSizeBytes)
+	}
+	return capabilities.NewStaticProvider(&remoteexecution.ServerCapabilities{
+		CacheCapabilities: &remoteexecution.CacheCapabilities{
+			DigestFunctions:   digest.SupportedDigestFunctions,
+			SplitBlobSupport:  true,
+			SpliceBlobSupport: true,
+			RepMaxCdcParams:   chunkingParameters,
+		},
+	}), nil
 }
 
 func (csBlobAccessCreator) GetBinaryCoder() coder.Coder[*chunk.Chunk, []byte] {

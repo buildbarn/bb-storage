@@ -157,6 +157,11 @@ func (nc *simpleNestedBlobAccessCreator[T]) newNestedBlobAccessBare(configuratio
 			DigestKeyFormat: backendA.DigestKeyFormat.Combine(backendB.DigestKeyFormat),
 		}, "mirrored", nil
 	case *pb.BlobAccessConfiguration_Local:
+		capabilitiesProvider, err := creator.GetDefaultCapabilitiesProvider(backend.Local.ChunkingParameters)
+		if err != nil {
+			return BlobAccessInfo[T]{}, "", err
+		}
+
 		digestKeyFormat := digest.KeyWithInstance
 		if !backend.Local.HierarchicalInstanceNames {
 			digestKeyFormat = creator.GetBaseDigestKeyFormat()
@@ -348,36 +353,6 @@ func (nc *simpleNestedBlobAccessCreator[T]) newNestedBlobAccessBare(configuratio
 		}
 
 		var localBlobAccess blobstore.BlobAccess[T]
-		capabilitiesProvider := creator.GetDefaultCapabilitiesProvider()
-		chunkingParameters := backend.Local.GetChunkingParameters()
-		if chunkingParameters != nil {
-			if storageTypeName == "cs" {
-				capabilitiesProvider = capabilities.NewStaticProvider(&remoteexecution.ServerCapabilities{
-					CacheCapabilities: &remoteexecution.CacheCapabilities{
-						DigestFunctions: digest.SupportedDigestFunctions,
-					},
-				})
-			}
-			if chunkingParameters.MinChunkSizeBytes < 64 {
-				return BlobAccessInfo[T]{}, "", status.Errorf(codes.InvalidArgument, "Chunking parameters must have a minimum chunk size of at least 64 bytes, got %d", chunkingParameters.MinChunkSizeBytes)
-			}
-			if chunkingParameters.MinChunkSizeBytes > capabilities.LargestAcceptableMinChunkSizeBytes {
-				return BlobAccessInfo[T]{}, "", status.Errorf(codes.InvalidArgument, "Min chunk size of %d bytes larger than maximum of %d bytes", chunkingParameters.MinChunkSizeBytes, capabilities.LargestAcceptableMinChunkSizeBytes)
-			}
-			if chunkingParameters.HorizonSizeBytes > capabilities.LargestAcceptableHorizonSizeBytes {
-				return BlobAccessInfo[T]{}, "", status.Errorf(codes.InvalidArgument, "Horizon size of %d bytes larger than maximum of %d bytes", chunkingParameters.HorizonSizeBytes, capabilities.LargestAcceptableHorizonSizeBytes)
-			}
-			capabilitiesProvider = capabilities.NewMergingProvider([]capabilities.Provider{
-				capabilitiesProvider,
-				capabilities.NewStaticProvider(&remoteexecution.ServerCapabilities{
-					CacheCapabilities: &remoteexecution.CacheCapabilities{
-						SplitBlobSupport:  true,
-						SpliceBlobSupport: true,
-						RepMaxCdcParams:   chunkingParameters,
-					},
-				}),
-			})
-		}
 		if backend.Local.HierarchicalInstanceNames {
 			localBlobAccess, err = creator.NewHierarchicalInstanceNamesLocalBlobAccess(
 				keyLocationMap,
@@ -499,12 +474,17 @@ func (nc *simpleNestedBlobAccessCreator[T]) newNestedBlobAccessBare(configuratio
 		}, "read_canarying", nil
 	case *pb.BlobAccessConfiguration_ZipReading:
 		config := backend.ZipReading
+		capabilitiesProvider, err := creator.GetDefaultCapabilitiesProvider(config.ChunkingParameters)
+		if err != nil {
+			return BlobAccessInfo[T]{}, "", err
+		}
 		file, err := os.Open(config.Path)
 		if err != nil {
 			return BlobAccessInfo[T]{}, "", err
 		}
 		fileInfo, err := file.Stat()
 		if err != nil {
+			file.Close()
 			return BlobAccessInfo[T]{}, "", err
 		}
 		zipReader, err := zip.NewReader(file, fileInfo.Size())
@@ -514,10 +494,9 @@ func (nc *simpleNestedBlobAccessCreator[T]) newNestedBlobAccessBare(configuratio
 		}
 
 		digestKeyFormat := creator.GetBaseDigestKeyFormat()
-
 		return BlobAccessInfo[T]{
 			BlobAccess: blobstore.NewZIPReadingBlobAccess(
-				creator.GetDefaultCapabilitiesProvider(),
+				capabilitiesProvider,
 				creator.GetBinaryCoder(),
 				digestKeyFormat,
 				zipReader.File,
@@ -526,6 +505,10 @@ func (nc *simpleNestedBlobAccessCreator[T]) newNestedBlobAccessBare(configuratio
 		}, "zip_reading", nil
 	case *pb.BlobAccessConfiguration_ZipWriting:
 		config := backend.ZipWriting
+		capabilitiesProvider, err := creator.GetDefaultCapabilitiesProvider(config.ChunkingParameters)
+		if err != nil {
+			return BlobAccessInfo[T]{}, "", err
+		}
 		zipPath := config.Path
 		file, err := os.OpenFile(zipPath, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0o666)
 		if err != nil {
@@ -534,7 +517,7 @@ func (nc *simpleNestedBlobAccessCreator[T]) newNestedBlobAccessBare(configuratio
 		digestKeyFormat := creator.GetBaseDigestKeyFormat()
 
 		blobAccess := blobstore.NewZIPWritingBlobAccess(
-			creator.GetDefaultCapabilitiesProvider(),
+			capabilitiesProvider,
 			creator.GetBinaryCoder(),
 			digestKeyFormat,
 			file,

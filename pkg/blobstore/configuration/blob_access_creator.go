@@ -3,6 +3,7 @@ package configuration
 import (
 	"sync"
 
+	remoteexecution "github.com/bazelbuild/remote-apis/build/bazel/remote/execution/v2"
 	"github.com/buildbarn/bb-storage/pkg/blobstore"
 	"github.com/buildbarn/bb-storage/pkg/blobstore/coder"
 	"github.com/buildbarn/bb-storage/pkg/blobstore/local"
@@ -38,11 +39,10 @@ type BlobAccessCreator[T any] interface {
 	// GetBinaryCoder() returns a coder.Coder that Encodes or
 	// Decodes a T into a byte slice.
 	GetBinaryCoder() coder.Coder[T, []byte]
-	// GetCapabilitiesProvider() returns a provider of REv2
-	// ServerCapabilities messages that should be returned for
-	// backends that can't report their own capabilities. This
-	// provider returns sane default values.
-	GetDefaultCapabilitiesProvider() capabilities.Provider
+	// GetDefaultCapabilitiesProvider() returns a provider of REv2
+	// ServerCapabilities messages that should be returned for backends
+	// that don't otherwise have a source of capabilities to return.
+	GetDefaultCapabilitiesProvider(chunkingParameters *remoteexecution.RepMaxCdcParams) (capabilities.Provider, error)
 	// NewBlockListGrowthPolicy() creates a BlockListGrowthPolicy
 	// for LocalBlobAccess that is recommended for this storage type.
 	NewBlockListGrowthPolicy(currentBlocks, newBlocks int) (local.BlockListGrowthPolicy, error)

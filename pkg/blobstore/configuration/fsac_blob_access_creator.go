@@ -1,6 +1,7 @@
 package configuration
 
 import (
+	remoteexecution "github.com/bazelbuild/remote-apis/build/bazel/remote/execution/v2"
 	"github.com/buildbarn/bb-storage/pkg/blobstore"
 	"github.com/buildbarn/bb-storage/pkg/blobstore/coder"
 	"github.com/buildbarn/bb-storage/pkg/blobstore/grpcclients"
@@ -35,8 +36,8 @@ func (fsacBlobAccessCreator) GetStorageTypeName() string {
 	return "fsac"
 }
 
-func (fsacBlobAccessCreator) GetDefaultCapabilitiesProvider() capabilities.Provider {
-	return nil
+func (fsacBlobAccessCreator) GetDefaultCapabilitiesProvider(*remoteexecution.RepMaxCdcParams) (capabilities.Provider, error) {
+	return nil, nil
 }
 
 func (fsacBlobAccessCreator) GetBinaryCoder() coder.Coder[*fsac.FileSystemAccessProfile, []byte] {

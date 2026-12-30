@@ -1581,10 +1581,11 @@ func (x *ReadCanaryingBlobAccessConfiguration) GetMaximumCacheDuration() *durati
 }
 
 type ZIPBlobAccessConfiguration struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	Path               string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	ChunkingParameters *v2.RepMaxCdcParams    `protobuf:"bytes,2,opt,name=chunking_parameters,json=chunkingParameters,proto3" json:"chunking_parameters,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ZIPBlobAccessConfiguration) Reset() {
@@ -1622,6 +1623,13 @@ func (x *ZIPBlobAccessConfiguration) GetPath() string {
 		return x.Path
 	}
 	return ""
+}
+
+func (x *ZIPBlobAccessConfiguration) GetChunkingParameters() *v2.RepMaxCdcParams {
+	if x != nil {
+		return x.ChunkingParameters
+	}
+	return nil
 }
 
 type WithLabelsBlobAccessConfiguration struct {
@@ -2297,9 +2305,10 @@ const file_github_com_buildbarn_bb_storage_pkg_proto_configuration_blobstore_blo
 	"\x06source\x18\x01 \x01(\v2:.buildbarn.configuration.blobstore.BlobAccessConfigurationR\x06source\x12T\n" +
 	"\areplica\x18\x02 \x01(\v2:.buildbarn.configuration.blobstore.BlobAccessConfigurationR\areplica\x12,\n" +
 	"\x12maximum_cache_size\x18\x03 \x01(\x05R\x10maximumCacheSize\x12O\n" +
-	"\x16maximum_cache_duration\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x14maximumCacheDuration\"0\n" +
+	"\x16maximum_cache_duration\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x14maximumCacheDuration\"\x93\x01\n" +
 	"\x1aZIPBlobAccessConfiguration\x12\x12\n" +
-	"\x04path\x18\x01 \x01(\tR\x04path\"\xda\x02\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12a\n" +
+	"\x13chunking_parameters\x18\x02 \x01(\v20.build.bazel.remote.execution.v2.RepMaxCdcParamsR\x12chunkingParameters\"\xda\x02\n" +
 	"!WithLabelsBlobAccessConfiguration\x12T\n" +
 	"\abackend\x18\x01 \x01(\v2:.buildbarn.configuration.blobstore.BlobAccessConfigurationR\abackend\x12h\n" +
 	"\x06labels\x18\x02 \x03(\v2P.buildbarn.configuration.blobstore.WithLabelsBlobAccessConfiguration.LabelsEntryR\x06labels\x1au\n" +
@@ -2444,26 +2453,27 @@ var file_github_com_buildbarn_bb_storage_pkg_proto_configuration_blobstore_blobs
 	2,  // 66: buildbarn.configuration.blobstore.ReadCanaryingBlobAccessConfiguration.source:type_name -> buildbarn.configuration.blobstore.BlobAccessConfiguration
 	2,  // 67: buildbarn.configuration.blobstore.ReadCanaryingBlobAccessConfiguration.replica:type_name -> buildbarn.configuration.blobstore.BlobAccessConfiguration
 	41, // 68: buildbarn.configuration.blobstore.ReadCanaryingBlobAccessConfiguration.maximum_cache_duration:type_name -> google.protobuf.Duration
-	2,  // 69: buildbarn.configuration.blobstore.WithLabelsBlobAccessConfiguration.backend:type_name -> buildbarn.configuration.blobstore.BlobAccessConfiguration
-	31, // 70: buildbarn.configuration.blobstore.WithLabelsBlobAccessConfiguration.labels:type_name -> buildbarn.configuration.blobstore.WithLabelsBlobAccessConfiguration.LabelsEntry
-	41, // 71: buildbarn.configuration.blobstore.DeadlineEnforcingBlobAccess.timeout:type_name -> google.protobuf.Duration
-	2,  // 72: buildbarn.configuration.blobstore.DeadlineEnforcingBlobAccess.backend:type_name -> buildbarn.configuration.blobstore.BlobAccessConfiguration
-	40, // 73: buildbarn.configuration.blobstore.GrpcBlobAccessConfiguration.client:type_name -> buildbarn.configuration.grpc.ClientConfiguration
-	2,  // 74: buildbarn.configuration.blobstore.ChunkMappingValidatingBlobAccessConfiguration.backend:type_name -> buildbarn.configuration.blobstore.BlobAccessConfiguration
-	2,  // 75: buildbarn.configuration.blobstore.ShardingBlobAccessConfiguration.Shard.backend:type_name -> buildbarn.configuration.blobstore.BlobAccessConfiguration
-	23, // 76: buildbarn.configuration.blobstore.ShardingBlobAccessConfiguration.ShardsEntry.value:type_name -> buildbarn.configuration.blobstore.ShardingBlobAccessConfiguration.Shard
-	39, // 77: buildbarn.configuration.blobstore.MirroredBlobAccessConfiguration.ReadBalancingStrategy.round_robin:type_name -> google.protobuf.Empty
-	26, // 78: buildbarn.configuration.blobstore.MirroredBlobAccessConfiguration.ReadBalancingStrategy.latency_based:type_name -> buildbarn.configuration.blobstore.MirroredBlobAccessConfiguration.ReadBalancingStrategy.LatencyBased
-	41, // 79: buildbarn.configuration.blobstore.MirroredBlobAccessConfiguration.ReadBalancingStrategy.LatencyBased.adaptation_period:type_name -> google.protobuf.Duration
-	43, // 80: buildbarn.configuration.blobstore.LocalBlobAccessConfiguration.BlocksOnBlockDevice.source:type_name -> buildbarn.configuration.blockdevice.Configuration
-	41, // 81: buildbarn.configuration.blobstore.LocalBlobAccessConfiguration.Persistent.minimum_epoch_interval:type_name -> google.protobuf.Duration
-	15, // 82: buildbarn.configuration.blobstore.DemultiplexingBlobAccessConfiguration.InstanceNamePrefixesEntry.value:type_name -> buildbarn.configuration.blobstore.DemultiplexedBlobAccessConfiguration
-	2,  // 83: buildbarn.configuration.blobstore.WithLabelsBlobAccessConfiguration.LabelsEntry.value:type_name -> buildbarn.configuration.blobstore.BlobAccessConfiguration
-	84, // [84:84] is the sub-list for method output_type
-	84, // [84:84] is the sub-list for method input_type
-	84, // [84:84] is the sub-list for extension type_name
-	84, // [84:84] is the sub-list for extension extendee
-	0,  // [0:84] is the sub-list for field type_name
+	35, // 69: buildbarn.configuration.blobstore.ZIPBlobAccessConfiguration.chunking_parameters:type_name -> build.bazel.remote.execution.v2.RepMaxCdcParams
+	2,  // 70: buildbarn.configuration.blobstore.WithLabelsBlobAccessConfiguration.backend:type_name -> buildbarn.configuration.blobstore.BlobAccessConfiguration
+	31, // 71: buildbarn.configuration.blobstore.WithLabelsBlobAccessConfiguration.labels:type_name -> buildbarn.configuration.blobstore.WithLabelsBlobAccessConfiguration.LabelsEntry
+	41, // 72: buildbarn.configuration.blobstore.DeadlineEnforcingBlobAccess.timeout:type_name -> google.protobuf.Duration
+	2,  // 73: buildbarn.configuration.blobstore.DeadlineEnforcingBlobAccess.backend:type_name -> buildbarn.configuration.blobstore.BlobAccessConfiguration
+	40, // 74: buildbarn.configuration.blobstore.GrpcBlobAccessConfiguration.client:type_name -> buildbarn.configuration.grpc.ClientConfiguration
+	2,  // 75: buildbarn.configuration.blobstore.ChunkMappingValidatingBlobAccessConfiguration.backend:type_name -> buildbarn.configuration.blobstore.BlobAccessConfiguration
+	2,  // 76: buildbarn.configuration.blobstore.ShardingBlobAccessConfiguration.Shard.backend:type_name -> buildbarn.configuration.blobstore.BlobAccessConfiguration
+	23, // 77: buildbarn.configuration.blobstore.ShardingBlobAccessConfiguration.ShardsEntry.value:type_name -> buildbarn.configuration.blobstore.ShardingBlobAccessConfiguration.Shard
+	39, // 78: buildbarn.configuration.blobstore.MirroredBlobAccessConfiguration.ReadBalancingStrategy.round_robin:type_name -> google.protobuf.Empty
+	26, // 79: buildbarn.configuration.blobstore.MirroredBlobAccessConfiguration.ReadBalancingStrategy.latency_based:type_name -> buildbarn.configuration.blobstore.MirroredBlobAccessConfiguration.ReadBalancingStrategy.LatencyBased
+	41, // 80: buildbarn.configuration.blobstore.MirroredBlobAccessConfiguration.ReadBalancingStrategy.LatencyBased.adaptation_period:type_name -> google.protobuf.Duration
+	43, // 81: buildbarn.configuration.blobstore.LocalBlobAccessConfiguration.BlocksOnBlockDevice.source:type_name -> buildbarn.configuration.blockdevice.Configuration
+	41, // 82: buildbarn.configuration.blobstore.LocalBlobAccessConfiguration.Persistent.minimum_epoch_interval:type_name -> google.protobuf.Duration
+	15, // 83: buildbarn.configuration.blobstore.DemultiplexingBlobAccessConfiguration.InstanceNamePrefixesEntry.value:type_name -> buildbarn.configuration.blobstore.DemultiplexedBlobAccessConfiguration
+	2,  // 84: buildbarn.configuration.blobstore.WithLabelsBlobAccessConfiguration.LabelsEntry.value:type_name -> buildbarn.configuration.blobstore.BlobAccessConfiguration
+	85, // [85:85] is the sub-list for method output_type
+	85, // [85:85] is the sub-list for method input_type
+	85, // [85:85] is the sub-list for extension type_name
+	85, // [85:85] is the sub-list for extension extendee
+	0,  // [0:85] is the sub-list for field type_name
 }
 
 func init() {
