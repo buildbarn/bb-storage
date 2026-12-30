@@ -53,10 +53,9 @@ var (
 	)
 )
 
-// RecordKeyHasher is used by the hash map to determine at which index a
-// given record needs to be stored. This callback function needs to
-// return a 64-bit hash value.
-type RecordKeyHasher[TKey comparable] func(recordKey *RecordKey[TKey]) uint64
+// KeyHasher returns a 64-bit hash of a key. The hash map derives the
+// index of every attempt from it.
+type KeyHasher[TKey comparable] func(key *TKey) uint64
 
 // ValueComparator is used by the hash map to sort values by age. In
 // case of collisions, the hash map prefers displacing older values.
@@ -66,7 +65,7 @@ type ValueComparator[TValue any] func(a, b *TValue) int
 type hashMap[TKey comparable, TValue, TExpirationData any] struct {
 	recordArray        RecordArray[TKey, TValue, TExpirationData]
 	recordCount        uint64
-	recordKeyHasher    RecordKeyHasher[TKey]
+	keyHasher          KeyHasher[TKey]
 	valueComparator    ValueComparator[TValue]
 	maximumGetAttempts uint8
 	maximumPutAttempts int
@@ -91,9 +90,13 @@ type hashMap[TKey comparable, TValue, TExpirationData any] struct {
 // them based on the age of values. Older data is thus pushed deeper
 // into the hash table. This means that probing of the hash table may
 // terminate when encountering entries that are expired.
+//
+// The indices at which a key may be stored are taken from a SplitMix64
+// sequence that is seeded with the hash of the key. Keys whose hashes
+// differ in only a few bits thus have unrelated probe sequences.
 func NewHashMap[TKey comparable, TValue, TExpirationData any](
 	recordArray RecordArray[TKey, TValue, TExpirationData],
-	recordKeyHasher RecordKeyHasher[TKey],
+	keyHasher KeyHasher[TKey],
 	recordCount uint64,
 	valueComparator ValueComparator[TValue],
 	maximumGetAttempts uint8,
@@ -110,7 +113,7 @@ func NewHashMap[TKey comparable, TValue, TExpirationData any](
 
 	return &hashMap[TKey, TValue, TExpirationData]{
 		recordArray:        recordArray,
-		recordKeyHasher:    recordKeyHasher,
+		keyHasher:          keyHasher,
 		recordCount:        recordCount,
 		valueComparator:    valueComparator,
 		maximumGetAttempts: maximumGetAttempts,
@@ -128,10 +131,20 @@ func NewHashMap[TKey comparable, TValue, TExpirationData any](
 	}
 }
 
+// getIndex returns the index in the record array at which a given
+// attempt of storing a key is made.
+func (m *hashMap[TKey, TValue, TExpirationData]) getIndex(keyHash uint64, attempt uint8) uint64 {
+	h := keyHash + (uint64(attempt)+1)*0x9e3779b97f4a7c15
+	h = (h ^ (h >> 30)) * 0xbf58476d1ce4e5b9
+	h = (h ^ (h >> 27)) * 0x94d049bb133111eb
+	return (h ^ (h >> 31)) % m.recordCount
+}
+
 func (m *hashMap[TKey, TValue, TExpirationData]) Get(key TKey, expirationData TExpirationData) (TValue, error) {
 	recordKey := RecordKey[TKey]{Key: key}
+	keyHash := m.keyHasher(&key)
 	for {
-		index := m.recordKeyHasher(&recordKey) % m.recordCount
+		index := m.getIndex(keyHash, recordKey.Attempt)
 		record, err := m.recordArray.Get(index, expirationData)
 		if err == ErrRecordInvalidOrExpired {
 			m.getNotFound.Observe(float64(recordKey.Attempt + 1))
@@ -159,8 +172,9 @@ func (m *hashMap[TKey, TValue, TExpirationData]) Put(key TKey, value TValue, exp
 		RecordKey: RecordKey[TKey]{Key: key},
 		Value:     value,
 	}
+	keyHash := m.keyHasher(&record.RecordKey.Key)
 	for iteration := 1; iteration <= m.maximumPutAttempts; iteration++ {
-		index := m.recordKeyHasher(&record.RecordKey) % m.recordCount
+		index := m.getIndex(keyHash, record.RecordKey.Attempt)
 		oldRecord, err := m.recordArray.Get(index, expirationData)
 		if err == ErrRecordInvalidOrExpired {
 			// The existing record may be overwritten directly.
@@ -194,6 +208,7 @@ func (m *hashMap[TKey, TValue, TExpirationData]) Put(key TKey, value TValue, exp
 				return err
 			}
 			record = oldRecord
+			keyHash = m.keyHasher(&record.RecordKey.Key)
 		}
 		record.RecordKey.Attempt++
 		if record.RecordKey.Attempt >= m.maximumGetAttempts {

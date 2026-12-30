@@ -23,7 +23,6 @@ require (
 	github.com/bored-engineer/go-launchd v0.0.0-20241220214420-b514778f4f80
 	github.com/buildbarn/go-cdc v0.0.11
 	github.com/buildbarn/go-sha256tree v0.0.0-20250310211320-0f70f20e855b
-	github.com/fxtlabs/primes v0.0.0-20150821004651-dad82d10a449
 	github.com/go-jose/go-jose/v3 v3.0.5
 	github.com/google/go-jsonnet v0.22.0
 	github.com/google/uuid v1.6.0
