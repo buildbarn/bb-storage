@@ -25,7 +25,7 @@ import (
 // together with the ability to automatically hang up connections if
 // unused for a prolonged amount of time.
 func NewLazyClientDialer(dialer ClientDialer) ClientDialer {
-	return func(ctx context.Context, target string, dialOptions ...grpc.DialOption) (grpc.ClientConnInterface, error) {
+	return func(target string, dialOptions ...grpc.DialOption) (grpc.ClientConnInterface, error) {
 		return &lazyClientConn{
 			dialer:      dialer,
 			target:      target,
@@ -62,7 +62,7 @@ func (cc *lazyClientConn) openConnection(ctx context.Context) (grpc.ClientConnIn
 	if conn := cc.connection.Load(); conn != nil {
 		return *conn, nil
 	}
-	conn, err := cc.dialer(ctx, cc.target, cc.dialOptions...)
+	conn, err := cc.dialer(cc.target, cc.dialOptions...)
 	if err != nil {
 		return nil, util.StatusWrap(err, "Failed to create client connection")
 	}
