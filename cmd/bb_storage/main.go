@@ -98,8 +98,9 @@ func main() {
 			// Create the Chunk Storage (CS).
 			cacheCapabilitiesProviders = append(
 				cacheCapabilitiesProviders,
-				contentAddressableStorageInfo.ChunkStorage,
-				capabilities.NewStaticProvider(&remoteexecution.ServerCapabilities{
+				capabilities.NewMergingProvider([]capabilities.Provider{
+					contentAddressableStorageInfo.ChunkStorage,
+				}, &remoteexecution.ServerCapabilities{
 					CacheCapabilities: &remoteexecution.CacheCapabilities{
 						SupportedCompressors: configuration.SupportedCompressors,
 						// BatchUpdateBlobs() decompresses and
@@ -200,7 +201,7 @@ func main() {
 			capabilitiesProviders = append(
 				capabilitiesProviders,
 				capabilities.NewAuthorizingProvider(
-					capabilities.NewMergingProvider(cacheCapabilitiesProviders),
+					capabilities.NewMergingProvider(cacheCapabilitiesProviders, nil),
 					auth.NewAnyAuthorizer(cacheCapabilitiesAuthorizers),
 				),
 			)
@@ -287,18 +288,14 @@ func main() {
 					remoteexecution.RegisterExecutionServer(s, buildQueue)
 				}
 				if len(capabilitiesProviders) > 0 {
-					capabilitiesProviders = append(
-						capabilitiesProviders,
-						capabilities.NewStaticProvider(&remoteexecution.ServerCapabilities{
-							DeprecatedApiVersion: &semver.SemVer{Major: 2, Minor: 0},
-							LowApiVersion:        &semver.SemVer{Major: 2, Minor: 0},
-							HighApiVersion:       &semver.SemVer{Major: 2, Minor: 12},
-						}),
-					)
 					remoteexecution.RegisterCapabilitiesServer(
 						s,
 						capabilities.NewServer(
-							capabilities.NewMergingProvider(capabilitiesProviders),
+							capabilities.NewMergingProvider(capabilitiesProviders, &remoteexecution.ServerCapabilities{
+								DeprecatedApiVersion: &semver.SemVer{Major: 2, Minor: 0},
+								LowApiVersion:        &semver.SemVer{Major: 2, Minor: 0},
+								HighApiVersion:       &semver.SemVer{Major: 2, Minor: 12},
+							}),
 						),
 					)
 				}
