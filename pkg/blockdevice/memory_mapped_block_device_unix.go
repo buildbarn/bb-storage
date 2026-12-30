@@ -28,6 +28,13 @@ func newMemoryMappedBlockDevice(fd, sizeBytes int) (BlockDevice, error) {
 	if err != nil {
 		return nil, util.StatusWrap(err, "Failed to memory map block device")
 	}
+
+	// The amount of data to be read is always known, so disable the
+	// kernel's read-ahead.
+	if err := unix.Madvise(data, unix.MADV_RANDOM); err != nil {
+		unix.Munmap(data)
+		return nil, util.StatusWrap(err, "Failed to disable read-ahead on memory map")
+	}
 	return &memoryMappedBlockDevice{
 		fd:   fd,
 		data: data,
@@ -35,13 +42,19 @@ func newMemoryMappedBlockDevice(fd, sizeBytes int) (BlockDevice, error) {
 }
 
 func (bd *memoryMappedBlockDevice) ReadAt(p []byte, off int64) (n int, err error) {
-	// Let read actions go through the memory map to prevent system
-	// call overhead for commonly requested objects.
 	if off < 0 {
 		return 0, syscall.EINVAL
 	}
 	if off > int64(len(bd.data)) {
 		return 0, io.EOF
+	}
+
+	// Single-page reads are served from the memory map to prevent
+	// system call overhead for small commonly requested objects.
+	// Multi-page reads are served through pread() to fault in exactly
+	// the pages required.
+	if pageSize := int64(unix.Getpagesize()); off&(pageSize-1)+int64(len(p)) > pageSize {
+		return bd.readAtSyscall(p, off)
 	}
 
 	// Install a page fault handler, so that I/O errors against the
@@ -60,6 +73,25 @@ func (bd *memoryMappedBlockDevice) ReadAt(p []byte, off int64) (n int, err error
 		err = io.EOF
 	}
 	return n, err
+}
+
+func (bd *memoryMappedBlockDevice) readAtSyscall(p []byte, off int64) (int, error) {
+	// pread() cannot return a size and error at the same time, so it
+	// must be invoked repeatedly to deal with short reads.
+	nTotal := 0
+	for len(p) > 0 {
+		n, err := unix.Pread(bd.fd, p, off)
+		if err != nil {
+			return nTotal, err
+		}
+		if n == 0 {
+			return nTotal, io.EOF
+		}
+		nTotal += n
+		p = p[n:]
+		off += int64(n)
+	}
+	return nTotal, nil
 }
 
 func (bd *memoryMappedBlockDevice) WriteAt(p []byte, off int64) (int, error) {
