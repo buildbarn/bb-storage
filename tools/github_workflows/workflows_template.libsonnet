@@ -39,7 +39,8 @@
     },
   ],
 
-  local getJobs(binaries, containers, setupSteps, extraSteps, doUpload, enableCgo) = {
+  local getJobs(binaries, containers, setupSteps, extraSteps, doUpload, enableCgo, useCiConfig) = {
+    local ciFlag = if useCiConfig then ' --config=ci' else '',
     build_and_test: {
       strategy: {
         matrix: {
@@ -89,8 +90,9 @@
         [{
           name: platform.name + ": build${{ matrix.host.platform_name == '%s' && ' and test' || '' }}" % std.get(platform, 'testPlatform', platform.name),
           // Run tests only if we're not cross-compiling.
-          run: "bazel ${{ matrix.host.platform_name == '%s' && 'test --test_output=errors' || 'build --@bazel_tools//tools/test:incompatible_use_default_test_toolchain=False' }} --platforms=@com_github_buildbarn_bb_storage//tools/platforms:%s //..." % [
+          run: "bazel ${{ matrix.host.platform_name == '%s' && 'test --test_output=errors' || 'build --@bazel_tools//tools/test:incompatible_use_default_test_toolchain=False' }}%s --platforms=@com_github_buildbarn_bb_storage//tools/platforms:%s //..." % [
             std.get(platform, 'testPlatform', platform.name),
+            ciFlag,
             platform.name + if enableCgo then '_cgo' else '',
           ],
           'if': "matrix.host.cross_compile || matrix.host.platform_name == '%s'" % platform.name,
@@ -101,8 +103,9 @@
               {
                 name: '%s: copy %s' % [platform.name, binary],
                 local executable = '%s.%s' % [binary, platform.name + platform.extension],
-                run: 'rm -f %s && bazel run --run_under cp --platforms=@com_github_buildbarn_bb_storage//tools/platforms:%s //cmd/%s $(pwd)/%s' % [
+                run: 'rm -f %s && bazel run%s --run_under cp --platforms=@com_github_buildbarn_bb_storage//tools/platforms:%s //cmd/%s $(pwd)/%s' % [
                   executable,
+                  ciFlag,
                   platform.name + if enableCgo then '_cgo' else '',
                   binary,
                   executable,
@@ -138,13 +141,13 @@
             },
             {
               name: 'Clean Bazel cache from previous steps',
-              run: 'bazel clean',
+              run: 'bazel clean' + ciFlag,
               'if': 'matrix.host.upload',
             },
           ] + [
             {
               name: 'Push container %s' % container,
-              run: 'bazel run --stamp --config=sign //cmd/%s_container_push' % container,
+              run: 'bazel run%s --stamp --config=sign //cmd/%s_container_push' % [ciFlag, container],
               'if': 'matrix.host.upload',
             }
             for container in containers
@@ -243,7 +246,8 @@
         },
         {
           name: 'Reformat',
-          run: 'bazel run @com_github_buildbarn_bb_storage//tools:reformat',
+          run: 'bazel run' + ciFlag + ' @com_github_buildbarn_bb_storage//tools:reformat' +
+               (if useCiConfig then ' --' + ciFlag else ''),
         },
         {
           name: 'Test style conformance',
@@ -251,22 +255,22 @@
         },
         {
           name: 'Golint',
-          run: 'bazel run @org_golang_x_lint//golint -- -set_exit_status $(pwd)/...',
+          run: 'bazel run' + ciFlag + ' @org_golang_x_lint//golint -- -set_exit_status $(pwd)/...',
         },
       ],
     },
   },
 
-  getWorkflows(binaries, containers, setupSteps=[], extraSteps=[]): {
+  getWorkflows(binaries, containers, setupSteps=[], extraSteps=[], useCiConfig=false): {
     'main.yaml': {
       name: 'main',
       on: { push: { branches: ['main'] } },
-      jobs: getJobs(binaries, containers, setupSteps, extraSteps, true, false),
+      jobs: getJobs(binaries, containers, setupSteps, extraSteps, true, false, useCiConfig),
     },
     'pull-requests.yaml': {
       name: 'pull-requests',
       on: { pull_request: { branches: ['main'] } },
-      jobs: getJobs(binaries, containers, setupSteps, extraSteps, false, false),
+      jobs: getJobs(binaries, containers, setupSteps, extraSteps, false, false, useCiConfig),
     },
   },
 }
