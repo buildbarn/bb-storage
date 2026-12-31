@@ -66,6 +66,9 @@ type flatBlobAccess[T any] struct {
 	lock        *sync.RWMutex
 	refreshLock sync.Mutex
 
+	refreshesLock sync.Mutex
+	refreshes     map[Key]chan struct{}
+
 	refreshesBlobsGet         prometheus.Observer
 	refreshesBlobsFindMissing prometheus.Observer
 
@@ -97,6 +100,7 @@ func NewFlatBlobAccess[T any](keyLocationMap KeyLocationMap, blockReferenceResol
 		locationBlobMap:        locationBlobMap,
 		digestKeyFormat:        digestKeyFormat,
 		lock:                   lock,
+		refreshes:              map[Key]chan struct{}{},
 
 		refreshesBlobsGet:         flatBlobAccessRefreshesBlobs.WithLabelValues(storageType, "Get"),
 		refreshesBlobsFindMissing: flatBlobAccessRefreshesBlobs.WithLabelValues(storageType, "FindMissing"),
@@ -120,6 +124,33 @@ func (ba *flatBlobAccess[T]) finalizePut(putFinalizer LocationBlobPutFinalizer, 
 		return Location{}, err
 	}
 	return location, ba.keyLocationMap.Put(key, location, ba.blockReferenceResolver)
+}
+
+func (ba *flatBlobAccess[T]) lockRefresh(ctx context.Context, key Key) (func(), error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, status.FromContextError(err).Err()
+		}
+		ba.refreshesLock.Lock()
+		if done, ok := ba.refreshes[key]; ok {
+			ba.refreshesLock.Unlock()
+			select {
+			case <-done:
+				continue
+			case <-ctx.Done():
+				return nil, status.FromContextError(ctx.Err()).Err()
+			}
+		}
+		done := make(chan struct{})
+		ba.refreshes[key] = done
+		ba.refreshesLock.Unlock()
+		return func() {
+			ba.refreshesLock.Lock()
+			delete(ba.refreshes, key)
+			close(done)
+			ba.refreshesLock.Unlock()
+		}, nil
+	}
 }
 
 func (ba *flatBlobAccess[T]) Get(ctx context.Context, blobDigest digest.Digest) (T, error) {
@@ -154,51 +185,56 @@ func (ba *flatBlobAccess[T]) Get(ctx context.Context, blobDigest digest.Digest) 
 			return val, nil
 		}
 
-		// Blob was found, but it needs to be refreshed to ensure it
-		// doesn't disappear. Retry loading the blob a second time, this
-		// time holding a write lock. This allows us to mutate the
-		// key-location map or allocate new space to copy the blob on
-		// the fly.
-		refreshStart := time.Now()
-
-		ba.lock.Lock()
-		currentLocation, err := ba.keyLocationMap.Get(key, ba.blockReferenceResolver)
+		releaseRefresh, err := ba.lockRefresh(ctx, key)
 		if err != nil {
-			ba.lock.Unlock()
 			return zero, err
 		}
+		refreshed, err := func() (bool, error) {
+			defer releaseRefresh()
+			refreshStart := time.Now()
 
-		if currentLocation != location {
-			// We came back from acquiring the lock and now the map
-			// points to a new position in the block storage, the value
-			// was either overwritten or refreshed by another thread. We
-			// try again.
+			ba.lock.Lock()
+			currentLocation, err := ba.keyLocationMap.Get(key, ba.blockReferenceResolver)
+			if err != nil {
+				ba.lock.Unlock()
+				return false, err
+			}
+
+			if currentLocation != location {
+				// Another writer may have changed this key while the refresh waited.
+				ba.lock.Unlock()
+				return false, nil
+			}
+
+			// Allocate space for the copy.
+			putWriter, err := ba.locationBlobMap.Put(currentLocation.SizeBytes)
 			ba.lock.Unlock()
-			continue
-		}
+			if err != nil {
+				return false, util.StatusWrap(err, "Failed to refresh blob")
+			}
 
-		// Allocate space for the copy.
-		putWriter, err := ba.locationBlobMap.Put(currentLocation.SizeBytes)
-		ba.lock.Unlock()
+			// Copy the object.
+			putFinalizer := putWriter(data)
+
+			ba.lock.Lock()
+			_, err = ba.finalizePut(putFinalizer, key)
+			if err == nil {
+				ba.refreshesBlobsGet.Observe(1)
+				ba.refreshesBlobsSizeGet.Observe(float64(currentLocation.SizeBytes))
+				ba.refreshesBlobsDurationGet.Observe(time.Since(refreshStart).Seconds())
+			}
+			ba.lock.Unlock()
+			if err != nil {
+				return false, util.StatusWrap(err, "Failed to refresh blob")
+			}
+			return true, nil
+		}()
 		if err != nil {
-			return zero, util.StatusWrap(err, "Failed to refresh blob")
+			return zero, err
 		}
-
-		// Copy the object.
-		putFinalizer := putWriter(data)
-
-		ba.lock.Lock()
-		_, err = ba.finalizePut(putFinalizer, key)
-		if err == nil {
-			ba.refreshesBlobsGet.Observe(1)
-			ba.refreshesBlobsSizeGet.Observe(float64(currentLocation.SizeBytes))
-			ba.refreshesBlobsDurationGet.Observe(time.Since(refreshStart).Seconds())
+		if refreshed {
+			return val, nil
 		}
-		ba.lock.Unlock()
-		if err != nil {
-			return zero, util.StatusWrap(err, "Failed to refresh blob")
-		}
-		return val, nil
 	}
 }
 
@@ -285,77 +321,84 @@ func (ba *flatBlobAccess[T]) FindMissing(ctx context.Context, digests digest.Set
 	blobsRefreshedSuccessfully := 0
 	var blobRefreshSizeBytes int64
 	for _, blobToRefresh := range blobsToRefresh {
-		// Read blob data from the backing store.
-		ba.lock.RLock()
-		location, err := ba.keyLocationMap.Get(blobToRefresh.key, ba.blockReferenceResolver)
-		if err != nil {
-			ba.lock.RUnlock()
-			if status.Code(err) == codes.NotFound {
-				// Blob disappeared between the first and second scan.
-				// Simply report it as missing.
-				missing.Add(blobToRefresh.digest)
-				continue
+		if err := func() error {
+			releaseRefresh, err := ba.lockRefresh(ctx, blobToRefresh.key)
+			if err != nil {
+				return err
 			}
-			return digest.EmptySet, util.StatusWrapf(err, "Failed to refresh blob %#v", blobToRefresh.digest.String())
-		}
-
-		getter, needsRefresh := ba.locationBlobMap.Get(location)
-		if !needsRefresh {
-			// Blob was refreshed by someone else.
-			ba.lock.RUnlock()
-			continue
-		}
-		data, integrityCallback, err := getter(blobToRefresh.digest)
-		ba.lock.RUnlock()
-
-		if err != nil {
-			return digest.EmptySet, util.StatusWrapf(err, "Failed to refresh blob %#v", blobToRefresh.digest.String())
-		}
-		if _, err := ba.coder.Decode(data, blobToRefresh.digest); err != nil {
-			integrityCallback()
-			return digest.EmptySet, util.StatusWrapf(err, "Failed to refresh blob %#v", blobToRefresh.digest.String())
-		}
-
-		// Acquire write lock to allocate area for data.
-		ba.lock.Lock()
-		currentLocation, err := ba.keyLocationMap.Get(blobToRefresh.key, ba.blockReferenceResolver)
-		if err != nil {
-			ba.lock.Unlock()
-			if status.Code(err) == codes.NotFound {
-				// Blob disappeared before acquiring write lock. Simply
-				// report it as missing.
-				missing.Add(blobToRefresh.digest)
-				continue
+			defer releaseRefresh()
+			// Read blob data from the backing store.
+			ba.lock.RLock()
+			location, err := ba.keyLocationMap.Get(blobToRefresh.key, ba.blockReferenceResolver)
+			if err != nil {
+				ba.lock.RUnlock()
+				if status.Code(err) == codes.NotFound {
+					// Blob disappeared between the first and second scan.
+					// Simply report it as missing.
+					missing.Add(blobToRefresh.digest)
+					return nil
+				}
+				return util.StatusWrapf(err, "Failed to refresh blob %#v", blobToRefresh.digest.String())
 			}
-			return digest.EmptySet, util.StatusWrapf(err, "Failed to refresh blob %#v", blobToRefresh.digest.String())
-		}
 
-		if currentLocation != location {
-			// When acquiring the write lock and the map now points to a
-			// new position in the block storage, the value was either
-			// overwritten or refreshed by another thread. We don't have
-			// to do anything for this blob.
+			getter, needsRefresh := ba.locationBlobMap.Get(location)
+			if !needsRefresh {
+				// Blob was refreshed by someone else.
+				ba.lock.RUnlock()
+				return nil
+			}
+			data, integrityCallback, err := getter(blobToRefresh.digest)
+			ba.lock.RUnlock()
+
+			if err != nil {
+				return util.StatusWrapf(err, "Failed to refresh blob %#v", blobToRefresh.digest.String())
+			}
+			if _, err := ba.coder.Decode(data, blobToRefresh.digest); err != nil {
+				integrityCallback()
+				return util.StatusWrapf(err, "Failed to refresh blob %#v", blobToRefresh.digest.String())
+			}
+
+			// Acquire write lock to allocate area for data.
+			ba.lock.Lock()
+			currentLocation, err := ba.keyLocationMap.Get(blobToRefresh.key, ba.blockReferenceResolver)
+			if err != nil {
+				ba.lock.Unlock()
+				if status.Code(err) == codes.NotFound {
+					// Blob disappeared before acquiring write lock. Simply
+					// report it as missing.
+					missing.Add(blobToRefresh.digest)
+					return nil
+				}
+				return util.StatusWrapf(err, "Failed to refresh blob %#v", blobToRefresh.digest.String())
+			}
+
+			if currentLocation != location {
+				// Preserve changes published while this refresh was waiting.
+				ba.lock.Unlock()
+				return nil
+			}
+
+			blobRefreshSizeBytes += currentLocation.SizeBytes
+			putWriter, err := ba.locationBlobMap.Put(currentLocation.SizeBytes)
+
+			// Copy the data outside of a lock.
 			ba.lock.Unlock()
-			continue
-		}
+			if err != nil {
+				return util.StatusWrapf(err, "Failed to refresh blob %#v", blobToRefresh.digest.String())
+			}
+			putFinalizer := putWriter(data)
 
-		blobRefreshSizeBytes += currentLocation.SizeBytes
-		putWriter, err := ba.locationBlobMap.Put(currentLocation.SizeBytes)
-
-		// Copy the data outside of a lock.
-		ba.lock.Unlock()
-		if err != nil {
-			return digest.EmptySet, util.StatusWrapf(err, "Failed to refresh blob %#v", blobToRefresh.digest.String())
-		}
-		putFinalizer := putWriter(data)
-
-		ba.lock.Lock()
-		if _, err := ba.finalizePut(putFinalizer, blobToRefresh.key); err != nil {
+			ba.lock.Lock()
+			if _, err := ba.finalizePut(putFinalizer, blobToRefresh.key); err != nil {
+				ba.lock.Unlock()
+				return util.StatusWrapf(err, "Failed to refresh blob %#v", blobToRefresh.digest.String())
+			}
+			blobsRefreshedSuccessfully++
 			ba.lock.Unlock()
-			return digest.EmptySet, util.StatusWrapf(err, "Failed to refresh blob %#v", blobToRefresh.digest.String())
+			return nil
+		}(); err != nil {
+			return digest.EmptySet, err
 		}
-		blobsRefreshedSuccessfully++
-		ba.lock.Unlock()
 	}
 	ba.refreshesBlobsFindMissing.Observe(float64(blobsRefreshedSuccessfully))
 	ba.refreshesBlobsDurationFindMissing.Observe(time.Since(refreshStart).Seconds())
