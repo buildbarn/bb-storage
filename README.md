@@ -203,10 +203,11 @@ to a separate scheduler service at address `bar-scheduler:8981`.
 Please refer to the [configuration schema](https://github.com/buildbarn/bb-storage/blob/main/pkg/proto/configuration/bb_storage/bb_storage.proto)
 for an overview of all available options.
 
-Bazel can be configured to use the remote cache as follows:
+Bazel can read and populate the remote cache as follows. The repo's Bazel
+preset disables uploads of local results by default outside CI.
 
 ```
-$ bazel build --remote_cache=grpc://localhost:8980 --remote_instance_name=foo //...
+$ bazel build --remote_cache=grpc://localhost:8980 --remote_instance_name=foo --remote_upload_local_results //...
 ```
 
 Prebuilt binaries of the Buildbarn storage daemon may be obtained by

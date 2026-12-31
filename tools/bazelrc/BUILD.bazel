@@ -1,0 +1,15 @@
+# gazelle:ignore
+
+load("@bazelrc-preset.bzl", "bazelrc_preset", "bazelrc_preset_test")
+
+load(":buildbarn_preset.bzl", "BUILDBARN_PRESET")
+
+bazelrc_preset(
+    name = "preset",
+    extra_presets = BUILDBARN_PRESET,
+)
+
+bazelrc_preset_test(
+    name = "buildbarn_preset",
+    extra_presets = BUILDBARN_PRESET,
+)
