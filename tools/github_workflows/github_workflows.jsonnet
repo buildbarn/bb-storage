@@ -13,4 +13,5 @@ workflows_template.getWorkflows(
     'partition_ephemeral_disks:partition_ephemeral_disks',
     'sync_jwks_to_configmap:sync_jwks_to_configmap',
   ],
+  useCiConfig=true,
 )
