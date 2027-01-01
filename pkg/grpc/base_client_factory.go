@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/buildbarn/bb-storage/pkg/clock"
 	http_client "github.com/buildbarn/bb-storage/pkg/http/client"
@@ -166,6 +167,20 @@ func (cf baseClientFactory) NewClientFromConfiguration(config *configuration.Cli
 			Time:                time.AsDuration(),
 			Timeout:             timeout.AsDuration(),
 			PermitWithoutStream: config.Keepalive.PermitWithoutStream,
+		}))
+	}
+
+	// Optional: connection backoff.
+	if connectionBackoff := config.ConnectionBackoff; connectionBackoff != nil {
+		backoffConfig, err := NewBackoffConfigFromConfiguration(connectionBackoff)
+		if err != nil {
+			return nil, util.StatusWrap(err, "Failed to create connection backoff configuration")
+		}
+		dialOptions = append(dialOptions, grpc.WithConnectParams(grpc.ConnectParams{
+			Backoff: backoffConfig,
+			// gRPC's default, which would otherwise be
+			// replaced by zero.
+			MinConnectTimeout: 20 * time.Second,
 		}))
 	}
 
