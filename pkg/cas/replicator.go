@@ -10,6 +10,8 @@ import (
 	"github.com/buildbarn/bb-storage/pkg/cas/reader"
 	"github.com/buildbarn/bb-storage/pkg/digest"
 	"github.com/buildbarn/bb-storage/pkg/util"
+
+	"google.golang.org/protobuf/proto"
 )
 
 // Replicator replicates blobs from a source Content Addressable Storage
@@ -77,18 +79,14 @@ func (r *replicator) Replicate(ctx context.Context, digests digest.Set) error {
 		return nil
 	}
 
-	// As source and sink may differ in CDC parameters we fetch chunks
-	// from source and put them as blobs towards the sink while
-	// concatenating them with a final put call. This will cause
-	// the backend to perform the cdc translation on the fly if
-	// required.
+	sameChunking := proto.Equal(sourceParams, sinkParams)
 	for _, blobDigest := range missing.Items() {
-		if IsSingleChunk(sinkParams, blobDigest) || IsSingleChunk(sourceParams, blobDigest) {
-			// At least one side stores this blob as a single chunk. The
-			// sink must not obtain a chunk mapping for it, and the
-			// source has none to offer, so reassemble the blob and hand
-			// it to the sink as a stream. The sink chunks it using its
-			// own CDC parameters.
+		if !sameChunking || IsSingleChunk(sourceParams, blobDigest) {
+			// A source mapping can only be reused with identical
+			// chunking parameters. Otherwise the sink may split
+			// individual source chunks into smaller chunks, leaving
+			// the original mapping pointing at absent chunks.
+			// Stream the blob through the sink's chunker instead.
 			blobReader, err := GetReader(ctx, r.sourceChunkBytesReader, r.sourceChunkMappingFetcher, sourceParams, blobDigest, 0)
 			if err != nil {
 				return util.StatusWrapf(err, "Failed to fetch blob %s from source", blobDigest.String())
