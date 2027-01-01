@@ -139,6 +139,33 @@ message ClientConfiguration {
   // This allows the same credential helper to be shared with tools such
   // as Bazel. Credentials are cached until they expire.
   CredentialHelperConfiguration credential_helper = 14;
+
+  // The amount of time to wait between attempts to connect to an
+  // address of the server. If none of the addresses can be reached,
+  // RPCs fail with UNAVAILABLE until a later attempt succeeds, unless
+  // they are configured to wait for the connection to become ready.
+  //
+  // gRPC's defaults are used when left unset, meaning that it may take
+  // more than two minutes before another attempt is made.
+  ClientConnectionBackoffConfiguration connection_backoff = 15;
+}
+
+message ClientConnectionBackoffConfiguration {
+  // The amount of time to wait after the first failed attempt to
+  // connect. It is increased after every subsequent failed attempt,
+  // until max_delay is reached. This value may not exceed max_delay.
+  //
+  // Default value: 1 second.
+  google.protobuf.Duration base_delay = 1;
+
+  // The maximum amount of time to wait after a failed attempt to
+  // connect. gRPC applies jitter to delays, meaning that the actual
+  // amount of time may be up to 20% shorter or longer. The time spent
+  // on the attempt itself, which may be 20 seconds or more if the server
+  // does not respond, comes on top of this.
+  //
+  // Default value: 120 seconds.
+  google.protobuf.Duration max_delay = 2;
 }
 
 message CredentialHelperConfiguration {
