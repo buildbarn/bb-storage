@@ -20,11 +20,21 @@ import (
 
 type replicationStore[T any] struct {
 	blobstore.BlobAccess[T]
-	entries map[digest.Digest]T
+	entries   map[digest.Digest]T
+	beforePut func() error
+	afterPut  func() error
 }
 
 func (s *replicationStore[T]) Put(ctx context.Context, d digest.Digest, v T) error {
+	if s.beforePut != nil {
+		if err := s.beforePut(); err != nil {
+			return err
+		}
+	}
 	s.entries[d] = v
+	if s.afterPut != nil {
+		return s.afterPut()
+	}
 	return nil
 }
 
@@ -101,5 +111,92 @@ func TestReplicateCDCParameters(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+func TestReplicateResumesAfterDestinationWriteFailure(t *testing.T) {
+	f := digest.MustNewFunction("instance", remoteexecution.DigestFunction_SHA256)
+	sourceParams := &remoteexecution.RepMaxCdcParams{MinChunkSizeBytes: 64}
+
+	// The requested blobs share a prefix, while the unrelated blob is
+	// already on the sink and only fetched to check that it survives.
+	prefix := bytes.Repeat([]byte{1, 2}, 128)
+	blobs := [][]byte{
+		append(bytes.Clone(prefix), bytes.Repeat([]byte{3}, 256)...),
+		append(bytes.Clone(prefix), bytes.Repeat([]byte{4}, 256)...),
+		bytes.Repeat([]byte{5}, 512),
+		bytes.Repeat([]byte{6}, 512),
+	}
+	for _, sinkMin := range []uint64{64, 128} {
+		t.Run(fmt.Sprintf("sink-min-%d", sinkMin), func(t *testing.T) {
+			ctx := t.Context()
+			sinkParams := &remoteexecution.RepMaxCdcParams{MinChunkSizeBytes: sinkMin}
+			source, direct := newReplicationCAS(sourceParams), newReplicationCAS(sinkParams)
+			digests := make([]digest.Digest, len(blobs))
+			upload := func(t *testing.T, s *replicationCAS, i int) {
+				t.Helper()
+				require.NoError(t, cas.NewReaderPutter(s.chunks, s.mappings).PutReader(
+					ctx, digests[i], bytes.NewReader(blobs[i]), s.params))
+			}
+			for i, data := range blobs {
+				digests[i] = chunk.NewChunk(data).ComputeDigest(f)
+				upload(t, source, i)
+				upload(t, direct, i)
+			}
+			request := digest.NewSetBuilder(3).Add(digests[0]).Add(digests[1]).Add(digests[2]).Build()
+
+			run := func(t *testing.T, failAt int, afterWrite bool) int {
+				t.Helper()
+				sink := newReplicationCAS(sinkParams)
+				upload(t, sink, 2)
+				upload(t, sink, 3)
+				replicator := cas.NewReplicator(
+					cas.NewReaderPutter(sink.chunks, sink.mappings),
+					cas.NewChunkBytesReader(source.chunks), source.mappings, blobstore.NewBlobAccessMappingFetcher(source.mappings), source,
+					sink.chunks, sink.mappings, sink, f.GetInstanceName(),
+				)
+				verify := func(i int) {
+					t.Helper()
+					d := digests[i]
+					got, err := cas.GetBytes(ctx, cas.NewChunkBytesReader(sink.chunks), blobstore.NewBlobAccessMappingFetcher(sink.mappings), sinkParams, d, d.GetSizeBytes())
+					require.NoError(t, err)
+					require.Equal(t, blobs[i], got)
+					require.True(t, direct.mappings.entries[d].Equals(sink.mappings.entries[d]), "mapping differs from direct upload")
+				}
+				verify(3)
+				writes := 0
+				onWrite := func() error {
+					writes++
+					if writes == failAt {
+						return status.Error(codes.Unavailable, "injected write failure")
+					}
+					return nil
+				}
+				if afterWrite {
+					sink.chunks.afterPut, sink.mappings.afterPut = onWrite, onWrite
+				} else {
+					sink.chunks.beforePut, sink.mappings.beforePut = onWrite, onWrite
+				}
+				if failAt > 0 {
+					require.Equal(t, codes.Unavailable, status.Code(replicator.Replicate(ctx, request)))
+					verify(2)
+					verify(3)
+				}
+				require.NoError(t, replicator.Replicate(ctx, request))
+				for i := range blobs {
+					verify(i)
+				}
+				afterCopy := writes
+				require.NoError(t, replicator.Replicate(ctx, request))
+				require.Equal(t, afterCopy, writes, "retry of completed copy wrote to sink")
+				return afterCopy
+			}
+			cleanWrites := run(t, 0, false)
+			require.Greater(t, cleanWrites, 2)
+			for n := 1; n <= cleanWrites; n++ {
+				t.Run(fmt.Sprintf("before-write-%d", n), func(t *testing.T) { run(t, n, false) })
+				t.Run(fmt.Sprintf("after-write-%d", n), func(t *testing.T) { run(t, n, true) })
+			}
+		})
 	}
 }
