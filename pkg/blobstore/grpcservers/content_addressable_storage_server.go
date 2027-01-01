@@ -215,16 +215,7 @@ func (s *contentAddressableStorageServer) BatchUpdateBlobs(ctx context.Context, 
 	for _, request := range in.Requests {
 		digest, err := digestFunction.NewDigestFromProto(request.Digest)
 		if err == nil {
-			if digest.GetSizeBytes() == 0 {
-				// Empty blob is always present in storage.
-				err = nil
-			} else if digest.GetSizeBytes() > s.maximumMessageSizeBytes {
-				err = status.Errorf(codes.InvalidArgument, "Attempted to upload blob of %d bytes but this backend only supports uploading blobs up to %d bytes", digest.GetSizeBytes(), s.maximumMessageSizeBytes)
-			} else if cas.IsSingleChunk(params, digest) {
-				err = s.updateChunk(ctx, digest, request.Data, request.Compressor)
-			} else {
-				err = s.updateBlob(ctx, digest, request.Data, request.Compressor, params)
-			}
+			err = s.updateBlob(ctx, digest, request.Data, request.Compressor, params)
 		}
 		response.Responses = append(response.Responses,
 			&remoteexecution.BatchUpdateBlobsResponse_Response{
@@ -235,7 +226,10 @@ func (s *contentAddressableStorageServer) BatchUpdateBlobs(ctx context.Context, 
 	return response, nil
 }
 
-func (s *contentAddressableStorageServer) updateChunk(ctx context.Context, d digest.Digest, data []byte, compressor remoteexecution.Compressor_Value) error {
+func (s *contentAddressableStorageServer) updateBlob(ctx context.Context, d digest.Digest, data []byte, compressor remoteexecution.Compressor_Value, params *remoteexecution.RepMaxCdcParams) error {
+	if d.GetSizeBytes() > s.maximumMessageSizeBytes {
+		return status.Errorf(codes.InvalidArgument, "Attempted to upload blob of %d bytes but this backend only supports uploading blobs up to %d bytes", d.GetSizeBytes(), s.maximumMessageSizeBytes)
+	}
 	var decompressedData []byte
 	switch compressor {
 	case remoteexecution.Compressor_IDENTITY:
@@ -248,6 +242,18 @@ func (s *contentAddressableStorageServer) updateChunk(ctx context.Context, d dig
 	default:
 		return status.Errorf(codes.Unimplemented, "This service does not support uploading compression type: %s", compressor)
 	}
+	// PutReaderAt only consumes the advertised range. Check the
+	// entire payload before accepting even an empty or cached blob.
+	if int64(len(decompressedData)) != d.GetSizeBytes() {
+		return status.Errorf(codes.InvalidArgument, "Blob size mismatch, advertised %d bytes, actual %d bytes", d.GetSizeBytes(), len(decompressedData))
+	}
+	if d.GetSizeBytes() == 0 {
+		// Empty blobs are always present in storage.
+		return nil
+	}
+	if !cas.IsSingleChunk(params, d) {
+		return s.readerPutter.PutReaderAt(ctx, d, bytes.NewReader(decompressedData), params)
+	}
 	c := chunk.NewChunk(decompressedData)
 	if actual := c.ComputeDigest(d.GetDigestFunction()); actual != d {
 		return status.Errorf(codes.InvalidArgument, "Blob digest mismatch, advertised %s, actual %s", d, actual)
@@ -259,21 +265,6 @@ func (s *contentAddressableStorageServer) updateChunk(ctx context.Context, d dig
 		return util.StatusWrap(err, "Failed to save chunk")
 	}
 	return nil
-}
-
-func (s *contentAddressableStorageServer) updateBlob(ctx context.Context, d digest.Digest, data []byte, compressor remoteexecution.Compressor_Value, params *remoteexecution.RepMaxCdcParams) error {
-	switch compressor {
-	case remoteexecution.Compressor_IDENTITY:
-		return s.readerPutter.PutReaderAt(ctx, d, bytes.NewReader(data), params)
-	case remoteexecution.Compressor_ZSTD:
-		decompressedData, err := zstd.Decode(data, int(d.GetSizeBytes()))
-		if err != nil {
-			return util.StatusWrap(err, "Failed to decompress ZSTD data")
-		}
-		return s.readerPutter.PutReaderAt(ctx, d, bytes.NewReader(decompressedData), params)
-	default:
-		return status.Errorf(codes.Unimplemented, "This service does not support uploading compression type: %s", compressor)
-	}
 }
 
 func (contentAddressableStorageServer) GetTree(in *remoteexecution.GetTreeRequest, stream remoteexecution.ContentAddressableStorage_GetTreeServer) error {

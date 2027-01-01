@@ -1,0 +1,19 @@
+load("@rules_go//go:def.bzl", "go_test")
+
+go_test(
+    name = "cdcproptest_test",
+    srcs = ["local_cas_test.go"],
+    deps = [
+        "//pkg/auth",
+        "//pkg/blobstore/configuration",
+        "//pkg/blobstore/grpcservers",
+        "//pkg/cas",
+        "//pkg/digest",
+        "//pkg/proto/configuration/blobstore",
+        "@bazel_remote_apis//build/bazel/remote/execution/v2:remote_execution_go_proto",
+        "@com_github_klauspost_compress//zstd",
+        "@com_github_stretchr_testify//require",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_protobuf//encoding/protojson",
+    ],
+)
