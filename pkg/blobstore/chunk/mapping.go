@@ -63,14 +63,13 @@ func NewMappingFromDigests(digests []digest.Digest, sizeBytes uint64, validated 
 		return Mapping{}, status.Error(codes.InvalidArgument, "Chunk mapping contains fewer than two chunks")
 	}
 	digestFunction := digests[0].GetDigestFunction()
-	hashLen := len(digests[0].GetHashBytes())
+	hashLen := digestFunction.GetHashLength()
 	digestBytes := make([]byte, 0, len(digests)*hashLen)
 	for _, d := range digests {
-		hashBytes := d.GetHashBytes()
-		if len(hashBytes) != hashLen {
+		if d.GetDigestFunction().GetEnumValue() != digestFunction.GetEnumValue() {
 			return Mapping{}, status.Error(codes.InvalidArgument, "Chunk mapping contains digests with different digest functions")
 		}
-		digestBytes = append(digestBytes, hashBytes...)
+		digestBytes = append(digestBytes, d.GetHashBytes()...)
 	}
 	return Mapping{
 		digestFunction: digestFunction.GetEnumValue(),
