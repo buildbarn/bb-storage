@@ -268,3 +268,41 @@ func FuzzReaderFromDigests(f *testing.F) {
 		require.Equal(t, expected, actual)
 	})
 }
+
+// A failed prefetch may span a partially consumed chunk and several
+// new chunks. Retrying with a different buffer size must resume at
+// exactly the last successful read, including any buffered suffix.
+func TestReaderFromDigestsRetryAfterPrefix(t *testing.T) {
+	chunks := []string{"abc", "de", "abcd", "fghi"}
+	blob := strings.Join(chunks, "")
+	missingStart := 0
+	for i, data := range chunks {
+		for prefix := 0; prefix <= missingStart; prefix++ {
+			for retrySize := 1; retrySize <= len(blob)+1; retrySize++ {
+				store, digests := newFakeChunkBytesReader(t, chunks...)
+				r := chunk.NewReaderFromDigests(t.Context(), digests, store)
+				buf := make([]byte, len(blob)+1)
+				n, err := r.Read(buf[:prefix])
+				require.NoError(t, err)
+				require.Equal(t, blob[:prefix], string(buf[:n]))
+
+				store.errs[digests[i]] = status.Error(codes.Unavailable, "Transient error")
+				n, err = r.Read(buf)
+				require.Equal(t, codes.Unavailable, status.Code(err))
+				require.Zero(t, n)
+
+				delete(store.errs, digests[i])
+				n, err = r.Read(buf[:retrySize])
+				if err != io.EOF {
+					require.NoError(t, err)
+					require.Equal(t, retrySize, n)
+				}
+				require.Equal(t, blob[prefix:min(prefix+retrySize, len(blob))], string(buf[:n]))
+				rest, err := io.ReadAll(r)
+				require.NoError(t, err)
+				require.Equal(t, blob[prefix+n:], string(rest))
+			}
+		}
+		missingStart += len(data)
+	}
+}

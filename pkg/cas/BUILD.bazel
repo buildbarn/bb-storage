@@ -43,12 +43,15 @@ go_test(
     srcs = [
         "empty_blob_test.go",
         "nested_blob_replicator_test.go",
+        "read_blob_at_test.go",
         "reader_putter_test.go",
+        "replicator_test.go",
         "stream_reader_test.go",
     ],
     deps = [
         ":cas",
         "//internal/mock",
+        "//pkg/blobstore",
         "//pkg/blobstore/chunk",
         "//pkg/cas/reader",
         "//pkg/digest",

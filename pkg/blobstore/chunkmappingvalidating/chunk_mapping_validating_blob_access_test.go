@@ -333,3 +333,102 @@ func TestChunkMappingValidatingBlobAccessPutValidatedPassthrough(t *testing.T) {
 	err = validatingCMS.Put(ctx, blobDigest, validatedChunkMapping)
 	require.NoError(t, err)
 }
+
+func TestFindMissingRefinesMappingAndChunkPresence(t *testing.T) {
+	ctx := context.Background()
+	function := digest.MustNewFunction("instance", remoteexecution.DigestFunction_SHA256)
+	chunks := make([][2]digest.Digest, 2)
+	blobs := make([]digest.Digest, len(chunks))
+	mappings := make([]chunk.Mapping, len(chunks))
+	for i := range chunks {
+		first := bytes.Repeat([]byte{byte(2*i + 1)}, 1024)
+		second := bytes.Repeat([]byte{byte(2*i + 2)}, 1024)
+		chunks[i] = [2]digest.Digest{
+			mustComputeDigest(t, function, first),
+			mustComputeDigest(t, function, second),
+		}
+		blobs[i] = mustComputeDigest(t, function, append(first, second...))
+		mapping, err := chunk.NewMappingFromDigests(chunks[i][:], uint64(blobs[i].GetSizeBytes()), true)
+		require.NoError(t, err)
+		mappings[i] = mapping
+	}
+	requested := digest.NewSetBuilder(2).Add(blobs[0]).Add(blobs[1]).Build()
+
+	const (
+		present = iota
+		mappingMissing
+		mappingEvicted
+		chunkMissing
+		stateCount
+	)
+	for first := range stateCount {
+		for second := range stateCount {
+			states := []int{first, second}
+			ctrl := gomock.NewController(t)
+			cms := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
+			cs := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+			sut := chunkmappingvalidating.NewChunkMappingValidatingBlobAccess(cms, cs, nil, nil, nil)
+
+			missingAtProbe := digest.NewSetBuilder(2)
+			expected := digest.NewSetBuilder(2)
+			for i, state := range states {
+				d := blobs[i]
+				if state != present {
+					expected.Add(d)
+				}
+				switch state {
+				case mappingMissing:
+					missingAtProbe.Add(d)
+				case mappingEvicted:
+					cms.EXPECT().Get(ctx, d).Return(chunk.Mapping{}, status.Error(codes.NotFound, "evicted"))
+				default:
+					cms.EXPECT().Get(ctx, d).Return(mappings[i], nil)
+					chunkDigests := digest.NewSetBuilder(2).Add(chunks[i][0]).Add(chunks[i][1]).Build()
+					missing := digest.EmptySet
+					if state == chunkMissing {
+						missing = chunks[i][0].ToSingletonSet()
+					}
+					cs.EXPECT().FindMissing(ctx, chunkDigests).Return(missing, nil)
+				}
+			}
+			cms.EXPECT().FindMissing(ctx, requested).Return(missingAtProbe.Build(), nil)
+			got, err := sut.FindMissing(ctx, requested)
+			require.NoError(t, err, "states %v", states)
+			require.Equal(t, expected.Build(), got, "states %v", states)
+			ctrl.Finish()
+		}
+	}
+}
+
+func TestPutReportsStorageErrorsWhileCheckingChunks(t *testing.T) {
+	ctx := context.Background()
+	function := digest.MustNewFunction("instance", remoteexecution.DigestFunction_SHA256)
+	firstData := bytes.Repeat([]byte{1}, 1024)
+	secondData := bytes.Repeat([]byte{2}, 1024)
+	first := mustComputeDigest(t, function, firstData)
+	second := mustComputeDigest(t, function, secondData)
+	blob := mustComputeDigest(t, function, append(firstData, secondData...))
+	mapping, err := chunk.NewMappingFromDigests([]digest.Digest{first, second}, uint64(blob.GetSizeBytes()), false)
+	require.NoError(t, err)
+	for _, code := range []codes.Code{codes.Unavailable, codes.DeadlineExceeded, codes.Internal} {
+		t.Run(code.String(), func(t *testing.T) {
+			for _, checkMappings := range []bool{true, false} {
+				ctrl := gomock.NewController(t)
+				cms := mock.NewMockBlobAccess[chunk.Mapping](ctrl)
+				cs := mock.NewMockBlobAccess[*chunk.Chunk](ctrl)
+				params := mock.NewMockCDCParametersFetcher(ctrl)
+				params.EXPECT().FetchCDCParameters(ctx, blob.GetInstanceName()).Return(testCDCParams, nil)
+				sut := chunkmappingvalidating.NewChunkMappingValidatingBlobAccess(cms, cs, params, nil, nil)
+				failure := status.Error(code, "storage error")
+				if checkMappings {
+					cms.EXPECT().FindMissing(ctx, digest.EmptySet).Return(digest.EmptySet, failure)
+				} else {
+					cms.EXPECT().FindMissing(ctx, digest.EmptySet).Return(digest.EmptySet, nil)
+					cs.EXPECT().FindMissing(ctx, digest.NewSetBuilder(2).Add(first).Add(second).Build()).Return(digest.EmptySet, failure)
+				}
+				require.Equal(t, code, status.Code(sut.Put(ctx, blob, mapping)))
+				ctrl.Finish()
+			}
+		})
+	}
+}

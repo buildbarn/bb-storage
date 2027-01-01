@@ -223,3 +223,23 @@ func FuzzMappingFindChunkOffset(f *testing.F) {
 		require.Equal(t, int64(expectedChunkOffset), chunkOffset, "Offset %d was assigned the wrong offset within its chunk", off)
 	})
 }
+
+// A mapping stores one digest algorithm for all chunks. Equal hash
+// lengths do not imply equal algorithms. Instance names, on the other
+// hand, are supplied at lookup time.
+func TestMappingDigestFunctions(t *testing.T) {
+	for _, a := range digest.SupportedDigestFunctions {
+		for _, b := range digest.SupportedDigestFunctions {
+			first := chunk.NewChunk([]byte("a")).ComputeDigest(digest.MustNewFunction("one", a))
+			second := chunk.NewChunk([]byte("b")).ComputeDigest(digest.MustNewFunction("two", b))
+			mapping, err := chunk.NewMappingFromDigests([]digest.Digest{first, second}, 2, false)
+			if a != b {
+				require.Equal(t, codes.InvalidArgument, status.Code(err), "%s followed by %s", a, b)
+				continue
+			}
+			require.NoError(t, err)
+			require.Equal(t, first, mapping.GetDigestAtIndex(first.GetInstanceName(), 0))
+			require.Equal(t, second, mapping.GetDigestAtIndex(second.GetInstanceName(), 1))
+		}
+	}
+}
