@@ -16,18 +16,6 @@ import (
 // UnmarshalConfigurationFromFile reads a Jsonnet file, evaluates it and
 // unmarshals the output into a Protobuf message.
 func UnmarshalConfigurationFromFile(path string, configuration proto.Message) error {
-	// Read configuration file from disk or from stdin.
-	var jsonnetInput []byte
-	var err error
-	if path == "-" {
-		jsonnetInput, err = io.ReadAll(os.Stdin)
-	} else {
-		jsonnetInput, err = os.ReadFile(path)
-	}
-	if err != nil {
-		return StatusWrapf(err, "Failed to read file contents")
-	}
-
 	// Create a Jsonnet VM where all of the environment variables of
 	// the current process are available through std.extVar().
 	vm := jsonnet.MakeVM()
@@ -39,7 +27,21 @@ func UnmarshalConfigurationFromFile(path string, configuration proto.Message) er
 		vm.ExtVar(parts[0], parts[1])
 	}
 
-	jsonnetOutput, err := vm.EvaluateAnonymousSnippet(path, string(jsonnetInput))
+	// Evaluate the configuration file from disk or from stdin. Files
+	// on disk must be evaluated using EvaluateFile(), as that causes
+	// imports to be resolved relative to the configuration file.
+	// For stdin they are resolved relative to the working directory.
+	var jsonnetOutput string
+	var err error
+	if path == "-" {
+		jsonnetInput, readErr := io.ReadAll(os.Stdin)
+		if readErr != nil {
+			return StatusWrap(readErr, "Failed to read configuration from stdin")
+		}
+		jsonnetOutput, err = vm.EvaluateAnonymousSnippet(path, string(jsonnetInput))
+	} else {
+		jsonnetOutput, err = vm.EvaluateFile(path)
+	}
 	if err != nil {
 		return StatusWrapf(err, "Failed to evaluate configuration")
 	}
