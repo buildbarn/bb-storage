@@ -37,6 +37,7 @@ go_test(
     name = "util_test",
     srcs = [
         "buckets_test.go",
+        "jsonnet_test.go",
         "proto_test.go",
         "tls_certificate_test.go",
         "tls_test.go",
